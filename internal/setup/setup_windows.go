@@ -481,8 +481,11 @@ var (
 // console belongs to this process alone), "tray" for the windowless
 // perfectimage-tray.exe, and nil otherwise (print the usage).
 func DefaultArgs() []string {
-	if hwnd, _, _ := procGetConsoleWindow.Call(); hwnd == 0 {
+	if exe, err := os.Executable(); err == nil && strings.HasSuffix(strings.ToLower(filepath.Base(exe)), "-tray.exe") {
 		return []string{"tray"}
+	}
+	if hwnd, _, _ := procGetConsoleWindow.Call(); hwnd == 0 {
+		return nil // no console (e.g. a service or remote session): print the usage
 	}
 	var pids [4]uint32
 	n, _, _ := procGetConsoleProcessList.Call(uintptr(unsafe.Pointer(&pids[0])), uintptr(len(pids)))
