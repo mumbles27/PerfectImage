@@ -70,8 +70,11 @@ ships as a single Go binary that runs as a **Windows service** or a
   built-in and custom roles.
 - A hash-chained audit log, SIEM forwarding (syslog/CEF, HTTP, Splunk HEC)
   and encrypted scheduled backups.
-- A guided installer (`install.cmd` / `install.sh`) for a Windows service
-  with a tray icon, or a hardened systemd unit.
+- A one-click Windows installer (`PerfectImage-Setup.exe`, with setup
+  windows) that installs the service and a tray icon, upgrades in place
+  and can install any published GitHub release; `install.cmd` /
+  `install.sh` for unattended and Linux installs (a hardened systemd
+  unit).
 - A single static binary with pure-Go SQLite, HTTPS by default, a strict
   CSP, CSRF tokens, and AES-256-GCM secrets protected by DPAPI or a key
   file.
@@ -197,7 +200,9 @@ Done:
 - Build wizard options: live inventory, OS settings, OS updates, Windows
   editions, and post-install and post-deploy scripts
 - Deployment preflight, verification and test runs
-- Guided installer with a Windows tray icon; release archives
+- Guided installer with a Windows tray icon; one-click
+  `PerfectImage-Setup.exe`; releases published from tags through GitHub
+  Actions
 - File shares (SMB) as an app source; app and bundle forms
 
 Next:
@@ -208,6 +213,8 @@ Next:
   Proxmox-specific today.
 - A script library, product keys for more Windows editions, saved build
   presets with scheduled rebuilds, and template versioning.
+- Code-signed Windows binaries (no SmartScreen warning) and an update
+  check in the tray icon.
 
 ## Contributing
 

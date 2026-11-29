@@ -106,6 +106,18 @@ an image is to copy the starter image closest to what you need:
 | `windows-server-2022`, `windows-server-2025` | user-supplied `iso_file` | `autounattend.xml` on a `PIUNATTEND` seed ISO (`seed/autounattend.xml.tmpl`) |
 | `windows-11` (UEFI + TPM) | user-supplied `iso_file` | `autounattend.xml` on a `PIUNATTEND` seed ISO (`seed/autounattend.xml.tmpl`) |
 
+Windows install notes:
+
+- UEFI Windows media only boots from the CD after a keypress ("Press any
+  key to boot from CD or DVD"), and the prompt appears 10-14 seconds after
+  the VM starts. The Windows templates press Enter for 30 seconds
+  (`boot_wait = "1s"` plus `<enter><wait>` keys). Enter, unlike Space, also
+  picks the default entry if the Windows Boot Manager appears.
+- The answer file turns off Setup's **Dynamic Update**
+  (`Microsoft-Windows-Setup/DynamicUpdate`): it downloads updates during
+  setup and can stall for a long time (for example at 34%). The build's
+  OS updates step installs updates afterwards instead.
+
 When a point release changes an ISO file name, update both `iso.url` in
 `image.yaml` and the `iso_url` default in `image.pkr.hcl`. A build always
 uses the value from `image.yaml`.
@@ -238,6 +250,13 @@ Rules and tips:
 - `apt` methods only apply to `debian`-family images and `dnf` methods only
   to `rhel`-family images. Restrict the other Linux methods with `distros`.
 - Generated scripts run as root (Linux) or Administrator (Windows).
+- On a freshly installed Windows, the winget source may not be ready yet
+  (`0x8A15000F`). Generated scripts then reset and update the source, and
+  register its package, retrying after each step. If winget still fails,
+  the next method (for example `choco`) runs.
+- On Linux, `apt-get` in generated scripts waits for cloud-init and for any
+  process that holds the apt/dpkg lock (up to 10 minutes). On first boot,
+  cloud-init and unattended-upgrades usually hold that lock for a few minutes.
 - Values are quoted when they are inserted into scripts. `shell` and
   `powershell` scripts are not changed, so anyone with `catalog.manage` can
   run arbitrary code on build VMs. Grant that permission accordingly.
