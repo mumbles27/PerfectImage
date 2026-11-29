@@ -171,6 +171,11 @@ type installer struct {
 	upgraded             bool
 	url                  string
 	adminUser, adminPass string
+
+	// movedFrom is the port another program held, so the console moved
+	// off it (to o.Port); movedBy names that program.
+	movedFrom int
+	movedBy   string
 }
 
 func (s *installer) printf(format string, a ...any) { fmt.Fprintf(s.env.Out, format, a...) }
@@ -190,6 +195,9 @@ func (s *installer) run(ctx context.Context, explicitConfig bool) error {
 			o.Port = p
 		}
 		s.printf("Found an existing installation (config %s). Setup will upgrade the program files and keep the configuration and data.\n\n", o.ConfigPath)
+		if err := s.choosePort(); err != nil {
+			return err
+		}
 		o.InstallDir = s.ask("Install directory", o.InstallDir)
 		o.Firewall = s.confirm(fmt.Sprintf("Open TCP port %d in the firewall", o.Port), o.Firewall)
 	} else {
@@ -202,7 +210,15 @@ func (s *installer) run(ctx context.Context, explicitConfig bool) error {
 			o.ConfigPath = defaultConfigPath(dataDir)
 		}
 		o.DataDir = dataDir
-		o.Port = s.askInt("HTTPS port for the web console", o.Port, 1, 65535)
+		if err := s.choosePort(); err != nil {
+			return err
+		}
+		if p := s.askInt("HTTPS port for the web console", o.Port, 1, 65535); p != o.Port {
+			if who := portConflict(p); who != "" {
+				return fmt.Errorf("port %d is used by %s; choose another port", p, who)
+			}
+			o.Port, s.movedFrom = p, 0
+		}
 		o.Hosts = splitList(s.ask("Host names and IPs for the HTTPS certificate", strings.Join(o.Hosts, ", ")))
 		o.PackerVersion = s.ask("Packer version to download if the host has none (- for none)", o.PackerVersion)
 		if o.PackerVersion == "-" {
@@ -243,6 +259,10 @@ func (s *installer) run(ctx context.Context, explicitConfig bool) error {
 	}
 	if !upgrade {
 		if err := s.writeConfig(); err != nil {
+			return err
+		}
+	} else if s.movedFrom != 0 {
+		if err := s.moveConfigPort(); err != nil {
 			return err
 		}
 	}
@@ -395,7 +415,8 @@ func (s *installer) confirm(q string, def bool) bool {
 	}
 }
 
-// waitHealthy polls https://localhost:<port>/healthz.
+// waitHealthy polls https://localhost:<port>/healthz until PerfectImage
+// answers "ok". An answer from another program on the port fails at once.
 func waitHealthy(ctx context.Context, port int, timeout time.Duration) error {
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // loopback health check of our own self-signed listener
 	defer tr.CloseIdleConnections()
@@ -407,11 +428,17 @@ func waitHealthy(ctx context.Context, port int, timeout time.Duration) error {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		resp, err := c.Do(req)
 		if err == nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
 			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
+			if resp.StatusCode == http.StatusOK && strings.TrimSpace(string(body)) == "ok" {
 				return nil
 			}
+			if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotFound {
+				return fmt.Errorf("another program answers on 127.0.0.1:%d instead of PerfectImage%s", port, portHolder(port))
+			}
 			err = fmt.Errorf("HTTP %d", resp.StatusCode)
+		} else if strings.Contains(err.Error(), "HTTP response to HTTPS client") {
+			return fmt.Errorf("another program answers plain HTTP on 127.0.0.1:%d instead of PerfectImage%s", port, portHolder(port))
 		}
 		last = err
 		select {
@@ -421,6 +448,14 @@ func waitHealthy(ctx context.Context, port int, timeout time.Duration) error {
 		}
 	}
 	return last
+}
+
+// portHolder is " (<names>)" for the other programs on port, or "".
+func portHolder(port int) string {
+	if who := portConflict(port); who != "" {
+		return " (" + who + ")"
+	}
+	return ""
 }
 
 // localHosts returns this computer's name, FQDN and non-loopback IPv4

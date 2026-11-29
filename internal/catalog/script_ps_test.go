@@ -30,7 +30,15 @@ func runPS(t *testing.T, ps, dir, script string) string {
 	if err := os.WriteFile(f, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f).CombinedOutput()
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f)
+	// Started from PowerShell 7, the inherited PSModulePath points Windows
+	// PowerShell at 7's modules and cmdlets such as Get-FileHash go missing.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("powershell: %v\n%s", err, out)
 	}

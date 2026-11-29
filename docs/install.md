@@ -45,7 +45,7 @@ server.
    | Setting | Default |
    |---|---|
    | Version | the newest: the one included in the setup file, or a newer stable release from GitHub |
-   | Web console port | `8443` |
+   | Web console port | `8443`, or the next free port when another program already uses it |
    | Certificate names | this computer's name, FQDN and IPv4 addresses, `localhost` |
    | Program folder | `C:\Program Files\PerfectImage` |
    | Data folder (database, logs, keys, builds) | `C:\ProgramData\PerfectImage` |
@@ -201,6 +201,14 @@ service, replaces the program files, keeps the configuration and data,
 and starts the service again. Database migrations run on start. Take a
 backup first (**Settings > Backup**, or `perfectimage backup`; see
 [backup.md](backup.md)).
+
+Setup checks whether another program listens on the web console's port,
+including on a single address such as `127.0.0.1`. Windows lets two
+programs share a port that way, and connections from the server itself
+then reach the other program. If the port is taken, setup moves the
+console to the next free port, rewrites `server.listen` in the config
+(upgrades), updates the firewall rule and shortcuts, and shows the new
+address in the summary.
 
 ## Moving to another server
 
