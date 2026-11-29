@@ -172,4 +172,12 @@ func TestServiceConfig(t *testing.T) {
 	if c.Name != ServiceName || strings.Join(c.Arguments, " ") != "serve --config /etc/perfectimage/config.yaml" {
 		t.Fatalf("ServiceConfig = %+v", c)
 	}
+	// Windows takes dependencies as service names: systemd lines there
+	// keep the service from starting ("dependency service does not exist").
+	if d := serviceDependencies("windows"); len(d) != 0 {
+		t.Errorf("windows dependencies = %v, want none", d)
+	}
+	if d := serviceDependencies("linux"); len(d) == 0 || !strings.HasPrefix(d[0], "After=") {
+		t.Errorf("linux dependencies = %v", d)
+	}
 }
