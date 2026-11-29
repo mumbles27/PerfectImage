@@ -48,6 +48,7 @@ type gui struct {
 	choices   []versionChoice
 	sel       int
 	listErr   error
+	portNote  string // why the console moved to another port, for the summary
 }
 
 func (g *gui) opts(extra ...zenity.Option) []zenity.Option {
@@ -106,6 +107,14 @@ func runGUI(ctx context.Context, env Env, o Options, explicit bool, args []strin
 	}
 	if len(g.o.Hosts) == 0 {
 		g.o.Hosts = localHosts()
+	}
+	// The installer makes the same choice again; this shows it up front.
+	if p, who := pickPort(g.o.Port); who != "" {
+		if p == g.o.Port {
+			return g.fail(fmt.Errorf("port %d is used by %s and no free port was found after it; stop that program and run setup again", p, who))
+		}
+		g.portNote = fmt.Sprintf("Port %d is already used by %s, so the web console will use port %d.\n\n", g.o.Port, who, p)
+		g.o.Port = p
 	}
 	g.loadVersions()
 	if len(g.choices) == 0 {
@@ -191,6 +200,7 @@ func (g *gui) summary() string {
 	} else {
 		fmt.Fprintf(&b, "Setup will install PerfectImage %s (%s) as a Windows service.\n\n", c.Tag, from)
 	}
+	b.WriteString(g.portNote)
 	fmt.Fprintf(&b, "Web console:  https://%s:%d/\n", firstOr(g.o.Hosts, "localhost"), g.o.Port)
 	fmt.Fprintf(&b, "Program:  %s\n", g.o.InstallDir)
 	fmt.Fprintf(&b, "Data:  %s\n", g.o.DataDir)
@@ -235,7 +245,11 @@ func (g *gui) customize() (bool, error) {
 		case key == "Web console port":
 			if v, ok := g.entry("HTTPS port for the web console (1-65535):", strconv.Itoa(g.o.Port)); ok {
 				if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 {
-					g.o.Port = n
+					if who := portConflict(n); who != "" {
+						_ = zenity.Error(fmt.Sprintf("Port %d is used by %s. Choose another port.", n, who), g.opts()...)
+					} else {
+						g.o.Port, g.portNote = n, ""
+					}
 				} else {
 					_ = zenity.Error("Enter a number from 1 to 65535.", g.opts()...)
 				}

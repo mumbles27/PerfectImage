@@ -18,6 +18,7 @@ import (
 
 	"fyne.io/systray"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"github.com/mumbles27/PerfectImage/internal/brand"
 )
@@ -27,6 +28,13 @@ var procFreeConsole = windows.NewLazySystemDLL("kernel32.dll").NewProc("FreeCons
 // Run shows the tray icon until the user quits it or ctx ends. A second
 // instance in the same Windows session exits at once.
 func Run(ctx context.Context, opts Options) error {
+	if opts.WaitForExit {
+		// Restarted by an older tray after an upgrade, which passes its own
+		// URL; setup's registered one has the console's current port.
+		if u := registeredURL(); u != "" {
+			opts.URL = u
+		}
+	}
 	if opts.URL == "" {
 		opts.URL = DefaultURL
 	}
@@ -190,6 +198,31 @@ func (t *tray) watch(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// registeredURL is the --url of the tray's sign-in command (HKLM Run).
+func registeredURL() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Run`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("PerfectImage")
+	if err != nil {
+		return ""
+	}
+	argv, err := windows.DecomposeCommandLine(v)
+	if err != nil {
+		return ""
+	}
+	for i, a := range argv {
+		if a == "--url" && i+1 < len(argv) {
+			return argv[i+1]
+		} else if u, ok := strings.CutPrefix(a, "--url="); ok {
+			return u
+		}
+	}
+	return ""
 }
 
 func (t *tray) refresh(ctx context.Context) {
