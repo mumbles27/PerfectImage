@@ -2,3 +2,7 @@
 # checkouts (Linux guests run catalog scripts verbatim; gofmt rejects CRLF).
 * text=auto eol=lf
 *.ps1 text eol=lf
+# Windows batch files need CRLF.
+*.cmd text eol=crlf
+*.ico binary
+*.png binary

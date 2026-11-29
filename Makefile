@@ -4,7 +4,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 export CGO_ENABLED := 0
 
-.PHONY: all build build-linux build-windows test race vet fmt fmt-check vuln ci run clean
+.PHONY: all build build-linux build-windows release test race vet fmt fmt-check vuln ci run clean
 
 all: ci build
 
@@ -16,6 +16,10 @@ build-linux:
 
 build-windows:
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-windows-amd64.exe $(PKG)
+
+# Release archives (zip for Windows, tar.gz for Linux) and SHA256SUMS in dist/.
+release:
+	go run ./scripts/release -version $(VERSION)
 
 test:
 	(umask 077; go test -count=1 ./...)
