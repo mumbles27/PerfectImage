@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mumbles27/PerfectImage/internal/audit"
 	"github.com/mumbles27/PerfectImage/internal/auth"
@@ -84,6 +85,11 @@ type formValues struct {
 	Hostname, Domain, DomainUser, DomainOU               string
 	Apps                                                 []string
 	PostScript                                           string
+
+	// Verification. VerifyTouched is set once the verification fields were
+	// part of a submitted form, so defaults only apply to a fresh form.
+	Verify, VerifyTemplateApps, VerifyWarnOnly, TestRun, VerifyTouched bool
+	VerifyDNS, VerifyURLs, VerifyTCP, VerifyPorts                      string
 }
 
 func (f formValues) HasApp(id string) bool {
@@ -132,7 +138,7 @@ type wizardView struct {
 }
 
 func defaultForm() formValues {
-	return formValues{Cores: "2", MemoryMB: "2048", IPMode: IPDHCP, Cleanup: true}
+	return formValues{Cores: "2", MemoryMB: "2048", IPMode: IPDHCP, Cleanup: true, Verify: true, VerifyTemplateApps: true}
 }
 
 func (m *module) wizard(w http.ResponseWriter, r *http.Request) {
@@ -324,7 +330,42 @@ func formFrom(r *http.Request) formValues {
 		CIUser: g("ci_user"), SSHKeys: pf.Get("ssh_keys"), Hostname: g("hostname"), Domain: g("domain"),
 		DomainUser: g("domain_user"), DomainOU: g("domain_ou"), Apps: pf["apps"],
 		PostScript: strings.ReplaceAll(pf.Get("post_script"), "\r\n", "\n"),
+
+		VerifyTouched: g("verify_touched") == "1", Verify: g("verify") == "1", VerifyTemplateApps: g("verify_template_apps") == "1",
+		VerifyWarnOnly: g("verify_warn_only") == "1", TestRun: g("test_run") == "1", VerifyDNS: g("verify_dns"),
+		VerifyURLs: g("verify_urls"), VerifyTCP: g("verify_tcp"), VerifyPorts: g("verify_ports"),
 	}
+}
+
+// splitList splits a free-text list on commas, semicolons and white space.
+func splitList(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+}
+
+// verifyOptions converts the verification fields. A form without them (an
+// older client) gets the defaults: verify, including template apps.
+func verifyOptions(f formValues) (*VerifyOptions, []string) {
+	if !f.VerifyTouched {
+		return &VerifyOptions{TemplateApps: true}, nil
+	}
+	if !f.Verify {
+		if f.TestRun {
+			return nil, []string{"A test run needs verification: tick \"Verify the VM after deployment\"."}
+		}
+		return nil, nil
+	}
+	o := &VerifyOptions{TemplateApps: f.VerifyTemplateApps, WarnOnly: f.VerifyWarnOnly, DestroyAfter: f.TestRun,
+		DNSNames: splitList(f.VerifyDNS), URLs: splitList(f.VerifyURLs), TCP: splitList(f.VerifyTCP)}
+	var errs []string
+	for _, p := range splitList(f.VerifyPorts) {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("Reachability port %q is not a number", p))
+			continue
+		}
+		o.HostPorts = append(o.HostPorts, n)
+	}
+	return o, errs
 }
 
 func atoiField(errs *[]string, label, s string) int {
@@ -355,6 +396,9 @@ func (m *module) buildRequest(ctx context.Context, r *http.Request, f formValues
 	req.DiskGB = atoiField(&errs, "Disk", f.DiskGB)
 	req.VLAN = atoiField(&errs, "VLAN", f.VLAN)
 	req.DNSServers = strings.FieldsFunc(f.DNS, func(r rune) bool { return r == ',' || r == ' ' || r == ';' })
+	var verrs []string
+	req.Verify, verrs = verifyOptions(f)
+	errs = append(errs, verrs...)
 
 	cfg, node, vmid, err := m.templateInfo(ctx, f.Cluster, f.Template)
 	if err != nil {
@@ -411,7 +455,8 @@ func (m *module) submit(w http.ResponseWriter, r *http.Request) {
 	req, errs := m.buildRequest(ctx, r, f)
 	ev := m.event(r, "deploy.vm.request", "vm:"+f.Cluster+"/"+f.Name)
 	ev.Details = map[string]any{"cluster": req.Cluster, "template_vmid": req.TemplateVMID, "name": req.Name,
-		"node": req.Node, "os": req.OS, "apps": req.Apps}
+		"node": req.Node, "os": req.OS, "apps": req.Apps, "verify": req.Verify != nil,
+		"test_run": req.Verify != nil && req.Verify.DestroyAfter}
 	if len(errs) > 0 {
 		ev.Outcome, ev.Reason = audit.OutcomeFailure, truncate(strings.Join(errs, "; "), 300)
 		m.record(ctx, ev)

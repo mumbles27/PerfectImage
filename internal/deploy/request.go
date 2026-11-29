@@ -72,6 +72,10 @@ type Request struct {
 	// SYSTEM on Windows) after the apps. It is stored with the job, so it
 	// must not contain secrets.
 	PostScript string `json:"post_script,omitempty"`
+
+	// Verify runs the verification step after the post-deploy script; nil
+	// skips it. With Verify.DestroyAfter the deployment is a test run.
+	Verify *VerifyOptions `json:"verify,omitempty"`
 }
 
 // LinuxOptions are cloud-init settings.
@@ -244,6 +248,9 @@ func (r *Request) Validate() error {
 		add("post-deploy script is larger than %d bytes", maxScriptBytes)
 	case !utf8.ValidString(r.PostScript) || strings.ContainsRune(r.PostScript, 0):
 		add("post-deploy script must be UTF-8 text")
+	}
+	if r.Verify != nil {
+		errs = append(errs, r.Verify.validate()...)
 	}
 	return errors.Join(errs...)
 }

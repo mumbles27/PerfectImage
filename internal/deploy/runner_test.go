@@ -113,7 +113,7 @@ func TestDeployLinux(t *testing.T) {
 	if res.VMID != 120 || res.Node != "pve2" || strings.Join(res.IPAddresses, ",") != "10.0.10.25" {
 		t.Errorf("result = %+v", res)
 	}
-	want := []string{"VMConfig", "NextID", "Clone", "WaitTask", "VMConfig", "SetConfig", "ResizeDisk", "WaitTask",
+	want := []string{"VMConfig", "NextID", "Nodes", "Storages", "Networks", "Pools", "Permissions", "Clone", "WaitTask", "VMConfig", "SetConfig", "ResizeDisk", "WaitTask",
 		"Start", "WaitTask", "AgentPing", "AgentNetworkInterfaces", "AgentExec", "AgentExecStatus", "AgentExec",
 		"AgentExecStatus", "AgentNetworkInterfaces"}
 	if got := f.callNames(); strings.Join(got, ",") != strings.Join(want, ",") {

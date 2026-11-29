@@ -34,6 +34,9 @@ type Deployment struct {
 	RequestedBy string
 	CreatedAt   time.Time
 	FinishedAt  *time.Time
+	// Verification is nil when no verification ran.
+	Verification *VerifyReport
+	TestRun      bool
 }
 
 // History records deployments. Implementations must tolerate unknown job IDs.
@@ -58,8 +61,8 @@ func templateLabel(r Request) string {
 
 // insertSQL inserts a history row; callers append an ON CONFLICT clause.
 const insertSQL = `INSERT INTO deploy_deployments
-		(job_id, cluster, node, vmid, name, template, os, apps, status, requested_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(job_id, cluster, node, vmid, name, template, os, apps, status, requested_by, created_at, test_run)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 func (h *HistoryStore) insert(ctx context.Context, onConflict, jobID string, req Request, actor, node string, vmid int, status string) error {
 	apps, _ := json.Marshal(req.Apps)
@@ -68,7 +71,7 @@ func (h *HistoryStore) insert(ctx context.Context, onConflict, jobID string, req
 	}
 	_, err := h.db.ExecContext(ctx, insertSQL+"\n\t\t"+onConflict,
 		jobID, req.Cluster, node, vmid, req.Name, templateLabel(req), req.OS, string(apps), status, actor,
-		time.Now().UTC().UnixMilli())
+		time.Now().UTC().UnixMilli(), req.Verify != nil && req.Verify.DestroyAfter)
 	return err
 }
 
@@ -95,13 +98,23 @@ func (h *HistoryStore) Finished(ctx context.Context, jobID, status, errMsg strin
 	return err
 }
 
+// Verified implements VerificationRecorder.
+func (h *HistoryStore) Verified(ctx context.Context, jobID string, rep *VerifyReport) error {
+	b, err := json.Marshal(rep)
+	if err != nil {
+		return err
+	}
+	_, err = h.db.ExecContext(ctx, `UPDATE deploy_deployments SET verification = ? WHERE job_id = ?`, string(b), jobID)
+	return err
+}
+
 // List returns the newest deployments first.
 func (h *HistoryStore) List(ctx context.Context, limit int) ([]Deployment, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	rows, err := h.db.QueryContext(ctx, `SELECT job_id, cluster, node, vmid, name, template, os, apps, status,
-		error, ip_addresses, cleaned_up, requested_by, created_at, finished_at
+		error, ip_addresses, cleaned_up, requested_by, created_at, finished_at, verification, test_run
 		FROM deploy_deployments ORDER BY created_at DESC, job_id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -110,14 +123,20 @@ func (h *HistoryStore) List(ctx context.Context, limit int) ([]Deployment, error
 	var out []Deployment
 	for rows.Next() {
 		var d Deployment
-		var apps string
+		var apps, verification string
 		var created int64
 		var finished *int64
 		if err := rows.Scan(&d.JobID, &d.Cluster, &d.Node, &d.VMID, &d.Name, &d.Template, &d.OS, &apps, &d.Status,
-			&d.Error, &d.IPAddresses, &d.CleanedUp, &d.RequestedBy, &created, &finished); err != nil {
+			&d.Error, &d.IPAddresses, &d.CleanedUp, &d.RequestedBy, &created, &finished, &verification, &d.TestRun); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(apps), &d.Apps)
+		if verification != "" {
+			var rep VerifyReport
+			if json.Unmarshal([]byte(verification), &rep) == nil {
+				d.Verification = &rep
+			}
+		}
 		d.CreatedAt = time.UnixMilli(created).UTC()
 		if finished != nil {
 			t := time.UnixMilli(*finished).UTC()

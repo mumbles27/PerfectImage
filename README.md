@@ -39,6 +39,14 @@ ships as a single Go binary that runs as a **Windows service** or a
 - Windows: an Administrator password, hostname and domain join.
 - Post-deploy apps and an optional post-deploy script, run through the
   QEMU guest agent.
+- A preflight that checks the target node, storage, bridge and pool and the
+  API token's privileges before anything is created.
+- Verification after every deployment: OS, network inside the guest
+  (address, route, gateway, DNS, chosen names, TCP targets and URLs), every
+  app's verify command including the template's apps, and port reachability
+  from PerfectImage. Results go to the job log and the deployment history.
+- Test runs that delete the VM once it passes: a harness for proving a
+  template, node, storage, network or account end to end.
 
 **Connect any Proxmox** (Settings → Proxmox)
 
@@ -154,7 +162,7 @@ internal/auth        users, sessions, MFA, OIDC/LDAP, API tokens, CSRF
 internal/rbac        permissions, built-in roles
 internal/audit       Event, Recorder, hash-chained audit log + /audit UI
 internal/proxmox     Proxmox VE client, cluster registry, TLS relay, /settings/proxmox
-internal/deploy      VM deploy wizard + job (clone, customize, apps, post-deploy script)
+internal/deploy      VM deploy wizard + job (preflight, clone, customize, apps, post-deploy script, verification, test runs)
 internal/packer      build wizard + job (render, OS settings/updates, post-install script, run packer)
 internal/catalog     image/app catalog loader, validator, editor
 internal/integration wires proxmox -> packer (creds, inventory, seed ISOs) and catalog -> deploy
