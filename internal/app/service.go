@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/kardianos/service"
@@ -22,14 +23,11 @@ const (
 // "perfectimage serve --config <configPath>".
 func ServiceConfig(configPath string) *service.Config {
 	return &service.Config{
-		Name:        ServiceName,
-		DisplayName: ServiceDisplayName,
-		Description: ServiceDescription,
-		Arguments:   []string{"serve", "--config", configPath},
-		Dependencies: []string{
-			"After=network-online.target",
-			"Wants=network-online.target",
-		},
+		Name:         ServiceName,
+		DisplayName:  ServiceDisplayName,
+		Description:  ServiceDescription,
+		Arguments:    []string{"serve", "--config", configPath},
+		Dependencies: serviceDependencies(runtime.GOOS),
 		Option: service.KeyValue{
 			// systemd
 			"Restart":     "on-failure",
@@ -40,6 +38,20 @@ func ServiceConfig(configPath string) *service.Config {
 			"OnFailureResetPeriod":   86400,
 			"DelayedAutoStart":       true,
 		},
+	}
+}
+
+// serviceDependencies returns the service's dependencies. kardianos/service
+// uses them as systemd unit lines on Linux but as the names of services
+// that must start first on Windows, where systemd lines would name services
+// that do not exist and keep the service from starting.
+func serviceDependencies(goos string) []string {
+	if goos == "windows" {
+		return nil
+	}
+	return []string{
+		"After=network-online.target",
+		"Wants=network-online.target",
 	}
 }
 

@@ -224,7 +224,10 @@ func registerService(_ context.Context, s *installer, exe string) error {
 		return err
 	}
 	if _, err := svc.Status(); err == nil {
-		s.step("service %q is already registered", app.ServiceName)
+		if err := repairService(exe, s.o.ConfigPath); err != nil {
+			return fmt.Errorf("update the service registration: %w", err)
+		}
+		s.step("service %q is already registered (registration updated)", app.ServiceName)
 		return nil
 	} else if !errors.Is(err, service.ErrNotInstalled) {
 		return err
@@ -236,6 +239,31 @@ func registerService(_ context.Context, s *installer, exe string) error {
 	}
 	s.step("registered service %q (automatic, delayed start; restarts on failure)", app.ServiceName)
 	return nil
+}
+
+// repairService makes an existing registration match this version: the
+// installed binary and config, and no dependencies. v0.9.0-rc.1 registered
+// systemd unit lines as Windows service dependencies, which keeps the
+// service from starting ("The dependency service does not exist").
+func repairService(exe, cfgPath string) error {
+	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseServiceHandle(m)
+	name, _ := windows.UTF16PtrFromString(app.ServiceName)
+	h, err := windows.OpenService(m, name, windows.SERVICE_CHANGE_CONFIG)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseServiceHandle(h)
+	bin, err := windows.UTF16PtrFromString(joinArgs([]string{exe, "serve", "--config", cfgPath}))
+	if err != nil {
+		return err
+	}
+	noDeps := []uint16{0, 0} // an empty list: no dependencies (nil would mean "unchanged")
+	return windows.ChangeServiceConfig(h, windows.SERVICE_NO_CHANGE, windows.SERVICE_NO_CHANGE, windows.SERVICE_NO_CHANGE,
+		bin, nil, nil, &noDeps[0], nil, nil, nil)
 }
 
 func startService(ctx context.Context, s *installer) error {
