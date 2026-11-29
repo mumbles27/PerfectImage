@@ -109,6 +109,11 @@ Do this with no change in behavior.
 - **Browse file shares.** Pick the installer from a listing of the share in
   the app form instead of typing its path (needs an SMB client on the
   PerfectImage host).
+- **Code signing.** Sign `PerfectImage-Setup.exe`, `perfectimage.exe` and
+  `perfectimage-tray.exe` in the release workflow, so SmartScreen stops
+  warning about downloads.
+- **Update check.** Let the tray icon (and the web console) notice a newer
+  GitHub release and offer to run setup for it.
 - **Executable icon.** Embed `packaging/icon/perfectimage.ico` in the
   Windows binaries as a resource (`go-winres`), so Explorer shows it too.
 

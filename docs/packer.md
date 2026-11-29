@@ -195,6 +195,16 @@ they run after base provisioning and before cleanup / generalization:
      the build user, run as a scheduled task). Updates that fail are
      reported in the log and retried by the next pass; they do not fail the
      build. Expect an hour or more on a fresh ISO.
+
+     After a cumulative update, Windows may keep servicing and reboot once
+     more by itself. Each pass therefore first waits (up to 15 minutes) for
+     `TiWorker` to finish, and when a reboot is still pending it skips its
+     search and lets the following restart finish servicing. A pass that
+     the servicing reboot kills ends with `SCHED_S_TASK_TERMINATED`
+     (267014); that exit code is accepted (`valid_exit_codes`) and the next
+     pass retries.
+   - Linux steps wait for cloud-init and for any process holding the
+     apt/dpkg lock (up to 10 minutes) before running `apt-get`.
 3. **Apps**, in dependency order.
 4. **Post-install script** (`_post-install`), plus a restart if requested.
 
