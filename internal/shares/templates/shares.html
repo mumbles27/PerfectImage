@@ -1,0 +1,48 @@
+{{define "head"}}<link rel="stylesheet" href="/proxmox/static/forms.css">{{end}}
+
+{{define "content"}}
+<h1>File shares</h1>
+<p class="hint">SMB shares that apps install from. In the catalog, an app's <strong>File share (SMB)</strong> method names a share here plus the file's path in it. Build and deploy VMs copy the file from the share themselves, so the share must be reachable from those VMs. Credentials stay sealed here: they reach the VM as environment variables and are never written into app definitions, scripts or logs.</p>
+{{with .Data.Notice}}<div class="alert alert-ok" role="status">{{.}}</div>{{end}}
+{{if .Data.Shares}}
+<table class="table">
+  <thead><tr><th>Name</th><th>Path</th><th>Account</th><th>Used by</th><th>Description</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Shares}}
+  <tr>
+    <td><a href="/settings/shares/{{.ID}}">{{.Name}}</a></td>
+    <td><code>{{.UNC}}</code></td>
+    <td>{{if .Username}}<code>{{.Username}}</code>{{if not .HasPassword}} <span class="badge badge-warn">no password</span>{{end}}{{else}}<span class="muted">the VM's own (Windows) / guest (Linux)</span>{{end}}</td>
+    <td class="small">{{range $i, $a := .Apps}}{{if $i}}, {{end}}<a href="/catalog/apps/{{$a}}">{{$a}}</a>{{else}}<span class="muted">no apps</span>{{end}}</td>
+    <td class="small">{{.Description}}</td>
+    <td><a href="/settings/shares/{{.ID}}">Edit</a></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">No file shares yet. Add one below, then create an app with a <strong>File share (SMB)</strong> method in the <a href="/catalog/apps/new">catalog</a>.</p>{{end}}
+
+<h2>Add file share</h2>
+<form class="form" method="post" action="/settings/shares" autocomplete="off">
+  {{with $.CSRFToken}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}
+  {{template "share-form" .Data.Form}}
+  <div class="actions"><button type="submit">Add file share</button></div>
+</form>
+{{end}}
+
+{{define "share-form"}}
+{{with .Error}}<div class="alert alert-error" role="alert">{{.}}</div>{{end}}
+<div class="grid">
+  <label>Name<input name="name" value="{{.In.Name}}" required maxlength="40" pattern="[a-z0-9][a-z0-9\-]*" placeholder="software"{{if .ID}} readonly{{end}}>
+    <span class="hint">{{if .ID}}Apps refer to the share by this name, so it cannot change.{{else}}Lowercase letters, digits and dashes. Apps refer to the share by this name.{{end}}</span></label>
+  <label>Path (UNC)<input name="unc" value="{{.In.UNC}}" required placeholder="\\fileserver\software">
+    <span class="hint">A share or a folder in it. Use a name or IP the VMs can resolve.</span></label>
+  <label>Account<input name="username" value="{{.In.Username}}" placeholder="CORP\svc-installs" autocomplete="off">
+    <span class="hint">user, DOMAIN\user or user@domain. Read access is enough. Leave empty to connect as the VM itself (Windows) or as guest (Linux).</span></label>
+  <label>Password
+    <input name="password" type="password" autocomplete="new-password" placeholder="{{if .HasPassword}}(stored, leave blank to keep){{end}}">
+    <span class="hint">Sealed in the database; never shown again.</span></label>
+  <label class="wide">Description<input name="description" value="{{.In.Description}}" maxlength="200" placeholder="Licensed installers"></label>
+  {{if .HasPassword}}<label class="check wide"><input type="checkbox" name="clear_password" value="1"> Remove the stored password</label>{{end}}
+</div>
+{{end}}

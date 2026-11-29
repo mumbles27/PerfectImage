@@ -172,6 +172,10 @@ follows:
   - `users.manage`: Settings › Users
   - `roles.manage`: Settings › Roles
   - `settings.manage`: Settings › SSO
+  - `proxmox.manage`: Settings › Proxmox
+  - `catalog.manage`: the app and bundle forms and YAML editors, and
+    Settings › File shares (Builder and Admin have it). It lets users run
+    any script on build and deploy VMs, so grant it accordingly.
   - `/account`: any signed-in user
 
 ## API tokens

@@ -22,3 +22,17 @@ default_apps:
 tags:
   - windows
   - windows-server
+editions:
+  - Windows Server 2022 SERVERSTANDARD
+  - Windows Server 2022 SERVERDATACENTER
+  - Windows Server 2022 SERVERSTANDARDCORE
+  - Windows Server 2022 SERVERDATACENTERCORE
+seed:
+  label: PIUNATTEND
+  files:
+    - name: autounattend.xml
+      template: seed/autounattend.xml.tmpl
+    - name: virtio.ps1
+      file: scripts/virtio.ps1
+    - name: winrm.ps1
+      file: scripts/winrm.ps1

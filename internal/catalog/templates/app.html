@@ -14,13 +14,14 @@
   <dt>Source</dt><dd><code>{{.Source}}</code>{{if $.Data.IsOverride}} <span class="badge override">override</span>{{end}}</dd>
 </dl>
 {{if .Install.Windows}}<h2>Windows methods (in order)</h2>
-<ol class="methods">{{range .Install.Windows}}<li><strong>{{.Kind}}</strong> — verify <code>{{.Verify}}</code></li>{{end}}</ol>{{end}}
+<ol class="methods">{{range .Install.Windows}}<li><strong>{{.Kind}}</strong>{{with .SMB}} from share <a href="/settings/shares">{{.Share}}</a>: <code>{{.Path}}</code> ({{.Type}}){{end}} — verify <code>{{.Verify}}</code></li>{{end}}</ol>{{end}}
 {{if .Install.Linux}}<h2>Linux methods (in order)</h2>
-<ol class="methods">{{range .Install.Linux}}<li><strong>{{.Kind}}</strong>{{with .Distros}} ({{range $i, $d := .}}{{if $i}}, {{end}}{{$d}}{{end}} only){{end}} — verify <code>{{.Verify}}</code></li>{{end}}</ol>{{end}}
+<ol class="methods">{{range .Install.Linux}}<li><strong>{{.Kind}}</strong>{{with .SMB}} from share <a href="/settings/shares">{{.Share}}</a>: <code>{{.Path}}</code> ({{.Type}}){{end}}{{with .Distros}} ({{range $i, $d := .}}{{if $i}}, {{end}}{{$d}}{{end}} only){{end}} — verify <code>{{.Verify}}</code></li>{{end}}</ol>{{end}}
 {{if $.Data.CanManage}}
 <div class="actions">
   <a href="/catalog/apps/{{.ID}}/edit">Edit{{if not $.Data.IsOverride}} (creates an override){{end}}</a>
   <a href="/catalog/apps/{{.ID}}/clone">Clone</a>
+  <a href="/catalog/apps/{{.ID}}/yaml">Edit YAML</a>
   {{if $.Data.IsOverride}}
   <form method="post" action="/catalog/apps/{{.ID}}/revert" class="inline">
     {{with $.CSRFToken}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}

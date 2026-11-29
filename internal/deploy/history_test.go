@@ -80,3 +80,34 @@ func firstErr(errs ...error) error {
 	}
 	return nil
 }
+
+func TestHistoryVerification(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "pi.db"), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHistoryStore(db)
+	req := linuxRequest()
+	req.Verify = &VerifyOptions{DestroyAfter: true}
+	rep := &VerifyReport{}
+	rep.add(Check{Category: CategoryOS, Name: "hostname", Status: CheckOK, Detail: "web01"})
+	rep.add(Check{Category: CategoryNetwork, Name: "default-route", Status: CheckFail, Detail: "none"})
+	if err := firstErr(h.Queued(ctx, "j1", req, "alice"), h.Verified(ctx, "j1", rep),
+		h.Finished(ctx, "j1", StatusFailed, "verification failed", nil, true)); err != nil {
+		t.Fatal(err)
+	}
+	list, err := h.List(ctx, 10)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("List = %v, %v", list, err)
+	}
+	got := list[0]
+	if !got.TestRun || got.Verification == nil || got.Verification.Summary() != "1 passed, 0 warnings, 1 failed" ||
+		got.Verification.Checks[1].Name != "default-route" {
+		t.Errorf("row = %+v, verification %+v", got, got.Verification)
+	}
+}

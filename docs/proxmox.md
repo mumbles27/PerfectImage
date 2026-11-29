@@ -259,14 +259,15 @@ proxmox:
 |---|---|---|
 | `/deploy` | `deploy.run` (viewers are redirected to templates) | wizard |
 | `/deploy/templates` | `deploy.view`; delete needs `images.build` | templates on all clusters. PerfectImage-built templates (tag `perfectimage`) show the build metadata from their description (`key: value` lines). |
-| `/deploy/history` | `deploy.view` | past deployments with status, VMID and IPs |
+| `/deploy/history` | `deploy.view` | past deployments with status, VMID, IPs, the verification report (expand it for every check) and a **test run** badge |
 
 ### The `deploy.vm` job
 
 1. Resolve the selected apps into install steps. An unknown app fails the job
    before anything is created.
-2. Check the template, pick the next free VMID (unless one was given), and
-   clone it: full by default, or linked. Set target node, storage and pool.
+2. Check the template and pick the next free VMID (unless one was given).
+   Then run the **preflight** (see below). Clone the template: full by
+   default, or linked. Set target node, storage and pool.
 3. Configure the VM:
    - cores and memory
    - `net0` on the chosen bridge and VLAN tag, keeping the template's NIC model
@@ -288,11 +289,73 @@ proxmox:
    - **PowerShell:** the script is written to `C:\Windows\Temp\perfectimage-*.ps1`,
      run with `powershell.exe -File` and deleted afterwards.
    - A non-zero exit code fails the job. So does a failing `VerifyScript`.
-8. On failure with **Delete the VM if any step fails** checked, stop and
-   destroy the VM. Otherwise leave it in place for inspection.
+8. Run the optional **post-deploy script** the same way: Bash as root on
+   Linux, PowerShell as SYSTEM on Windows, up to 60,000 bytes. A non-zero
+   exit code fails the job. The script is part of the job payload, so it
+   must not contain secrets.
+9. **Verify** the VM, unless verification was switched off (see below).
+10. **Test run** only: delete the VM once verification passed.
+11. On failure with **Delete the VM if any step fails** checked, stop and
+    destroy the VM. Otherwise leave it in place for inspection.
 
 Every step is written to the job log, which streams live at `/jobs/{id}`. The
 outcome is audited as `deploy.vm`, and the submit as `deploy.vm.request`.
+
+### Preflight
+
+Before anything is created, the job checks the target and the account:
+
+- the target node is an online node of the cluster
+- the storage offers VM disks (`images`) on that node, the bridge exists on
+  that node, and the pool exists
+- the cluster's API token holds the privileges the deployment needs, read
+  from `GET /access/permissions` (effective privileges, including inherited
+  ones and, for privilege-separated tokens, the intersection with the user):
+
+| Path | Privilege | Needed to |
+|---|---|---|
+| `/vms/<template>` | `VM.Clone` | clone the template |
+| `/vms/<new id>` or `/pool/<pool>` | `VM.Allocate`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Network`, `VM.Config.Options`, `VM.PowerMgmt` | create, configure and start the VM |
+| same | `VM.Config.Disk` | resize the disk (only with a disk size) |
+| same | `VM.Config.Cloudinit` | cloud-init settings (Linux, or templates with a cloud-init drive) |
+| same | `VM.GuestAgent.Unrestricted` (PVE 9) or `VM.Monitor` (PVE 8) | run commands through the guest agent |
+| `/storage/<storage>` | `Datastore.AllocateSpace` | allocate the disks |
+| `/sdn/zones/localnetwork/<bridge>` | `SDN.Use` | attach the NIC (warning only) |
+
+All problems are reported together, for example `preflight: node pve9 is
+not an online node of cluster lab (online: pve1, pve2); svc@pve!pi lacks
+VM.Clone on /vms/9000 (to clone the template)`. If the token may not read
+its own permissions, the job logs that and continues; the real API calls
+then report what is missing.
+
+### Verification and test runs
+
+The wizard's **Verification and test run** section is on by default. After
+the post-deploy script, one script runs in the guest through the agent
+(Bash as root, or PowerShell as SYSTEM). It prints one result per check, and
+the job log shows them as a table:
+
+| Group | Checks |
+|---|---|
+| OS (Linux) | release and kernel, hostname = VM name, cloud-init finished without errors, systemd `running` (degraded lists the failed units), timezone, locale, uptime, pending reboot, root filesystem grown to the disk size |
+| OS (Windows) | caption and build, hostname and domain membership (when set in the wizard), timezone, locales, pending reboot, activation status, C: extended to the disk size, QEMU-GA service |
+| Network (in the guest) | a global IPv4 address, the static IP and gateway (when set), a default route, the gateway answers ping (warning only), DNS servers configured (and the ones set in the wizard), plus each **name to resolve**, **TCP target** (`host:port`) and **URL** (any HTTP answer counts as reachable; 4xx and 5xx are warnings) |
+| Apps | the catalog verify command of every app installed by this deployment, plus, with **Also re-check the apps baked into the template**, the apps listed in the template description (`apps: curl, htop, git`) |
+| Reachability (from PerfectImage) | a TCP connection from the PerfectImage host to each **port** on each guest IPv4 address. Linux defaults to 22. *Refused* means the VM is on the network but nothing listens; a timeout means it is unreachable or filtered. |
+
+Statuses are `ok`, `warn`, `fail` and `info`. Any `fail` fails the
+deployment, unless **Record failed checks as warnings** is ticked. The
+report is stored in the job result (`verification`), in the deployment
+history and as a summary in the `deploy.vm` audit event.
+
+A **test run** (tick **Test run: delete the VM once it passes
+verification**) deletes the VM after a passing verification. Use it as a
+harness to prove that a template, node, storage, bridge/VLAN or account
+works end to end without leaving VMs behind: pick another cluster (a
+cluster entry with a different API token is a different account), node,
+storage or bridge in the wizard and run the same template through it. A
+failed test run keeps the VM for inspection unless **Delete the VM if any
+step fails** is ticked.
 
 **Secrets:**
 
@@ -333,7 +396,10 @@ cmd.Env = append(os.Environ(), creds.PackerEnv()...) // PROXMOX_URL, PROXMOX_USE
 ### `deploy.AppResolver` (for the catalog)
 
 ```go
-type InstallStep struct{ Name, Shell /* bash|powershell */, Script, VerifyScript string }
+type InstallStep struct {
+	Name, Shell /* bash|powershell */, Script, VerifyScript string
+	Env map[string]string // secrets (file share credentials); never serialized
+}
 
 type AppResolver interface {
 	Resolve(ctx context.Context, os string /* linux|windows */, appIDs []string) ([]InstallStep, error)
@@ -349,3 +415,8 @@ deploy.SetAppResolver(catalogResolver) // from the catalog plugin's Init
 
 Until a resolver is installed, the stub knows no apps and the wizard shows
 "No apps are available".
+
+A step's `Env` reaches the guest on the agent's stdin: the runner prepends
+a prologue that reads each value into an environment variable
+(`$env:NAME = [Console]::In.ReadLine()` or `read -r NAME; export NAME`), so
+the values are never in the script file, the command line or the job log.

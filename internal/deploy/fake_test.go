@@ -25,6 +25,8 @@ type fakePVE struct {
 	files     map[string]string
 	exitCode  func(cmd []string, input string, files map[string]string) (int, string)
 	setParams url.Values
+	// perms maps ACL paths to privileges; nil means a fully privileged token.
+	perms map[string][]string
 }
 
 type fakeExec struct {
@@ -118,6 +120,27 @@ func (f *fakePVE) Networks(_ context.Context, node, _ string) ([]proxmox.Network
 
 func (f *fakePVE) Pools(context.Context) ([]proxmox.Pool, error) {
 	return []proxmox.Pool{{PoolID: "perfectimage"}}, f.record("Pools")
+}
+
+func (f *fakePVE) Permissions(_ context.Context, path string) (map[string]bool, error) {
+	if err := f.record("Permissions %s", path); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]bool{}
+	if f.perms == nil {
+		for _, p := range []string{"VM.Clone", "VM.Allocate", "VM.Audit", "VM.Config.CPU", "VM.Config.Memory",
+			"VM.Config.Network", "VM.Config.Options", "VM.Config.Disk", "VM.Config.Cloudinit", "VM.PowerMgmt",
+			"VM.GuestAgent.Unrestricted", "Datastore.AllocateSpace", "SDN.Use"} {
+			out[p] = true
+		}
+		return out, nil
+	}
+	for _, p := range f.perms[path] {
+		out[p] = true
+	}
+	return out, nil
 }
 
 func (f *fakePVE) NextID(context.Context) (int, error) {
@@ -293,7 +316,7 @@ type fakeSource struct {
 
 func newFakeSource(c *fakePVE) *fakeSource {
 	return &fakeSource{c: c, clusters: map[string]*proxmox.Cluster{
-		"lab": {Name: "lab", DefaultNode: "pve1", DefaultStorage: "local-lvm", DefaultBridge: "vmbr0", DefaultPool: "perfectimage"},
+		"lab": {Name: "lab", TokenID: "root@pam!pi", DefaultNode: "pve1", DefaultStorage: "local-lvm", DefaultBridge: "vmbr0", DefaultPool: "perfectimage"},
 	}}
 }
 

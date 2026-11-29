@@ -16,6 +16,7 @@ type PVE interface {
 	Networks(ctx context.Context, node, typ string) ([]proxmox.NetworkIface, error)
 	Pools(ctx context.Context) ([]proxmox.Pool, error)
 	NextID(ctx context.Context) (int, error)
+	Permissions(ctx context.Context, path string) (map[string]bool, error)
 
 	VMConfig(ctx context.Context, node string, vmid int) (proxmox.VMConfig, error)
 	VMStatus(ctx context.Context, node string, vmid int) (proxmox.VMStatus, error)

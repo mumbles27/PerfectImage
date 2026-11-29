@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -44,9 +45,13 @@ var (
 	diskRE      = regexp.MustCompile(`^[1-9][0-9]*[GMT]$`)
 	pveNameRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	tagRE       = regexp.MustCompile(`^[a-z0-9][a-z0-9_.+-]{0,63}$`)
+	editionRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ().-]{0,79}$`)
 	destRE      = regexp.MustCompile(`^/(opt|usr/local)/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 	relPathRE   = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 	installArgs = regexp.MustCompile("^[^\r\n`$;|&<>]*$")
+	// ShareNameRE is the syntax of a file share name (Settings > File shares).
+	ShareNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	sharePathRE = regexp.MustCompile(`^[A-Za-z0-9 ._()+,@#-]+(/[A-Za-z0-9 ._()+,@#-]+)*$`)
 )
 
 type checker struct {
@@ -143,7 +148,7 @@ func (c *checker) method(os OSFamily, m Method, at []any) {
 		}
 	}
 	if len(m.Distros) > 0 && (os == Windows || kind == "apt" || kind == "dnf") {
-		c.at(sub("distros"), "distros only applies to snap, flatpak, tarball and shell methods")
+		c.at(sub("distros"), "distros only applies to snap, flatpak, tarball, shell and smb (sh) methods")
 	}
 	switch kind {
 	case "winget":
@@ -172,6 +177,21 @@ func (c *checker) method(os OSFamily, m Method, at []any) {
 			c.match(sub(kind, "sha256"), kind+".sha256", inst.SHA256, sha256RE)
 		}
 		c.match(sub(kind, "args"), kind+".args", inst.Args, installArgs)
+	case "smb":
+		sm := m.SMB
+		if c.required(sub("smb", "share"), "smb.share", sm.Share) {
+			c.match(sub("smb", "share"), "smb.share", sm.Share, ShareNameRE)
+		}
+		if c.required(sub("smb", "path"), "smb.path", sm.Path) {
+			if !sharePathRE.MatchString(sm.Path) || slices.Contains(strings.Split(sm.Path, "/"), "..") {
+				c.at(sub("smb", "path"), "smb.path must be a relative path inside the share with forward slashes (letters, digits, spaces and ._()+,@#-)")
+			}
+		}
+		if c.required(sub("smb", "type"), "smb.type", sm.Type) && !slices.Contains(SMBTypes[os], sm.Type) {
+			c.at(sub("smb", "type"), "smb.type must be one of %s on %s", strings.Join(SMBTypes[os], ", "), os)
+		}
+		c.match(sub("smb", "args"), "smb.args", sm.Args, installArgs)
+		c.match(sub("smb", "sha256"), "smb.sha256", sm.SHA256, sha256RE)
 	case "powershell":
 		c.required(sub("powershell", "script"), "powershell.script", m.PowerShell.Script)
 	case "shell":
@@ -335,6 +355,12 @@ func validateImage(img *Image, root *yaml.Node, file string) []Problem {
 	for i, t := range img.Tags {
 		c.match(k("tags", i), "tag", t, tagRE)
 	}
+	if len(img.Editions) > 0 && img.OSFamily != Windows {
+		c.at(k("editions"), "editions only apply to windows images")
+	}
+	for i, e := range img.Editions {
+		c.match(k("editions", i), "edition", e, editionRE)
+	}
 	if s := img.Seed; s != nil {
 		if c.required(k("seed", "label"), "seed.label", s.Label) {
 			c.match(k("seed", "label"), "seed.label", s.Label, seedLabelRE)
@@ -354,6 +380,12 @@ func validateImage(img *Image, root *yaml.Node, file string) []Problem {
 			if f.Template != "" && (!relPathRE.MatchString(f.Template) || slices.Contains(strings.Split(f.Template, "/"), "..")) {
 				c.at(k("seed", "files", i, "template"), "seed template must be a relative path inside the image directory")
 			}
+			if f.File != "" && (!relPathRE.MatchString(f.File) || slices.Contains(strings.Split(f.File, "/"), "..")) {
+				c.at(k("seed", "files", i, "file"), "seed file must be a relative path inside the image directory")
+			}
+			if f.Template != "" && f.File != "" {
+				c.at(k("seed", "files", i), "seed file %q sets both template and file", f.Name)
+			}
 		}
 	}
 	return c.probs
@@ -370,15 +402,28 @@ var SeedFuncs = template.FuncMap{
 		b, err := json.Marshal(v)
 		return string(b), err
 	},
+	// xml escapes a value for XML text or attribute content (answer files).
+	"xml": func(s string) (string, error) {
+		var b strings.Builder
+		err := xml.EscapeText(&b, []byte(s))
+		return b.String(), err
+	},
 }
 
-// validateSeedFiles checks that seed templates exist and parse.
+// validateSeedFiles checks that seed templates exist and parse, and that
+// verbatim seed files exist.
 func validateSeedFiles(img *Image, fsys fs.FS, dir string) []Problem {
 	if img.Seed == nil {
 		return nil
 	}
 	var probs []Problem
 	for _, f := range img.Seed.Files {
+		if f.File != "" {
+			if _, err := fs.Stat(fsys, f.File); err != nil {
+				probs = append(probs, Problem{File: path.Join(dir, f.File), Message: "seed file not found"})
+			}
+			continue
+		}
 		if f.Template == "" {
 			continue
 		}

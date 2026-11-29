@@ -1,0 +1,32 @@
+{{define "head"}}<link rel="stylesheet" href="/proxmox/static/forms.css"><link rel="stylesheet" href="/catalog/static/catalog.css">{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/catalog?tab=bundles">&larr; Bundles</a></p>
+<h1>{{$.Title}}{{if .OriginalID}}: {{.Name}}{{end}}</h1>
+<p class="hint">A bundle is a named set of apps that the build and deploy wizards can add in one click. Saved to <code>{{if .WriteDir}}{{.WriteDir}}{{else}}(no override directory configured){{end}}</code>.
+{{if .OriginalID}}<a href="/catalog/bundles/{{.OriginalID}}/yaml">Edit as YAML instead</a>{{else}}<a href="/catalog/bundles/new/yaml">Write YAML instead</a>{{end}}.</p>
+<form class="form" method="post" action="/catalog/bundles/form" autocomplete="off">
+  {{with $.CSRFToken}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}
+  <input type="hidden" name="mode" value="{{.Mode}}">
+  <input type="hidden" name="original_id" value="{{.OriginalID}}">
+  {{if .Problems}}<div class="problems" role="alert"><strong>{{len .Problems}} problem(s):</strong><ul>{{range .Problems}}<li>{{.Message}}</li>{{end}}</ul></div>{{end}}
+  <fieldset>
+    <legend>Bundle</legend>
+    <div class="grid">
+      <label>Name<input name="name" value="{{.Name}}" required maxlength="80" placeholder="Developer workstation"></label>
+      <label>ID<input name="id" value="{{.ID}}" required maxlength="63" pattern="[a-z0-9][a-z0-9._\-]*" placeholder="dev-workstation"{{if .OriginalID}} readonly{{end}}></label>
+      <label class="wide">Description<input name="description" value="{{.Description}}" maxlength="200"></label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Apps</legend>
+    {{$sel := .Selected}}
+    <div class="checks">
+      {{range .Apps}}<label><input type="checkbox" name="apps" value="{{.ID}}"{{if index $sel .ID}} checked{{end}}> {{.Name}}
+        <span class="badges">{{range .OSFamilies}}<span class="badge os-{{.}}">{{.}}</span>{{end}}</span></label>{{end}}
+    </div>
+  </fieldset>
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+{{end}}
+{{end}}

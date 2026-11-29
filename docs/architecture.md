@@ -7,9 +7,9 @@ background jobs, and it stores state in SQLite.
 
 ```
             ┌──────────────── cmd/perfectimage ────────────────┐
-            │ cli registry: serve install uninstall start stop │
-            │ status version backup restore catalog validate   │
-            │ user reset-admin                                 │
+            │ cli registry: setup serve install uninstall      │
+            │ start stop restart status tray version backup    │
+            │ restore catalog validate user reset-admin        │
             └───────────────┬──────────────────────────────────┘
                             │ serve
                     ┌───────▼────────┐
@@ -163,6 +163,38 @@ logs/perfectimage.log[.N]        rotated JSON logs
   or purpose.
 - The access log leaves out query strings. Request IDs taken from clients
   are validated first.
-- On Windows the installer restricts `%ProgramData%\PerfectImage` to SYSTEM
-  and Administrators. The systemd unit runs as a dedicated user with
-  `UMask=0077` and strict sandboxing.
+- On Windows, setup (`internal/setup`) restricts `%ProgramData%\PerfectImage`
+  to SYSTEM and Administrators. The systemd unit runs as a dedicated user
+  with `UMask=0077` and strict sandboxing.
+- File share passwords (`internal/shares`) are sealed like Proxmox tokens.
+  Install steps carry them in `InstallStep.Env` (never serialized), and
+  runners hand them to guests through environment variables only.
+
+## Installer, tray and packaging
+
+- `internal/setup` is `perfectimage setup`: a guided install, upgrade or
+  uninstall, with console prompts or, with `--gui`, setup windows
+  (`ncruces/zenity`: native Win32 dialogs). It can install a GitHub release
+  (`--release`, or the version list in the windows): it lists the
+  repository's releases, downloads the platform archive, checks it against
+  the release's `SHA256SUMS` and extracts only the known binary names.
+  `cmd/perfectimage-setup` is `PerfectImage-Setup.exe`, a windowless build
+  that embeds `perfectimage.exe` and `perfectimage-tray.exe` (gzip) and
+  runs setup with windows. `.github/workflows/release.yml` publishes a
+  release for every `v*` tag. On Windows it relaunches itself elevated (UAC), copies the
+  binaries to Program Files, writes the config, registers the service
+  through kardianos/service, opens the firewall, adds the tray icon to the
+  `HKLM\...\Run` key, a Start menu entry and an Installed apps entry. On
+  Linux it writes the hardened unit from `packaging/perfectimage.service`
+  (embedded; a test keeps the copies equal). Double-clicking
+  `perfectimage.exe` runs setup.
+- `internal/tray` is `perfectimage tray`, the Windows notification-area
+  icon. The service runs in session 0, where it cannot show an icon, so the
+  tray runs per user session. It queries the service with the least
+  privilege (`SERVICE_QUERY_STATUS`), probes `/healthz`, and runs
+  `perfectimage start|stop|restart` elevated on demand. Releases ship it as
+  `perfectimage-tray.exe`, the same program linked with `-H windowsgui` so
+  no console window appears.
+- `internal/brand` draws the icon in code; `go run ./scripts/genicon`
+  writes `packaging/icon/`. `go run ./scripts/release` builds the release
+  archives.

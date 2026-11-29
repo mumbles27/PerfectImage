@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -42,6 +43,16 @@ type Result struct {
 	Name        string   `json:"name"`
 	IPAddresses []string `json:"ip_addresses,omitempty"`
 	Apps        []string `json:"apps,omitempty"`
+	// Verification is the verification report (nil when it did not run).
+	Verification *VerifyReport `json:"verification,omitempty"`
+	// Destroyed is set when a test run deleted the VM after verification.
+	Destroyed bool `json:"destroyed,omitempty"`
+}
+
+// VerificationRecorder is optionally implemented by a History to store the
+// verification report with the deployment.
+type VerificationRecorder interface {
+	Verified(ctx context.Context, jobID string, rep *VerifyReport) error
 }
 
 // Runner executes deploy.vm jobs.
@@ -63,6 +74,9 @@ type Runner struct {
 	PollInterval time.Duration
 	// IPWait bounds waiting for a DHCP address to show up (default 2m).
 	IPWait time.Duration
+	// Dial opens the reachability probes of the verification step
+	// (default net.Dialer).
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 func (r *Runner) defaults() {
@@ -93,6 +107,9 @@ func (r *Runner) defaults() {
 	if r.IPWait <= 0 {
 		r.IPWait = 2 * time.Minute
 	}
+	if r.Dial == nil {
+		r.Dial = (&net.Dialer{}).DialContext
+	}
 }
 
 // Run implements jobs.Handler.
@@ -116,6 +133,10 @@ type deployment struct {
 	vmid    int
 	created bool
 	ips     []string
+	// quiet suppresses guest output in the job log (verification parses it).
+	quiet     bool
+	report    *VerifyReport
+	destroyed bool
 }
 
 // Deploy runs the full deployment and records history and audit.
@@ -130,7 +151,7 @@ func (r *Runner) Deploy(ctx context.Context, jobID, actor string, req Request, l
 	}
 	res, err := d.run(ctx)
 
-	cleaned := false
+	cleaned := d.destroyed
 	if err != nil {
 		log.Printf("ERROR: %v", err)
 		cleaned = d.cleanup()
@@ -145,11 +166,20 @@ func (r *Runner) Deploy(ctx context.Context, jobID, actor string, req Request, l
 	if herr := r.History.Finished(hctx, jobID, status, errMsg, d.ips, cleaned); herr != nil {
 		r.Log.Warn("deploy history", "job_id", jobID, "err", herr)
 	}
+	if vr, ok := r.History.(VerificationRecorder); ok && d.report != nil {
+		if herr := vr.Verified(hctx, jobID, d.report); herr != nil {
+			r.Log.Warn("deploy history", "job_id", jobID, "err", herr)
+		}
+	}
 	ev := audit.Event{
 		Actor: actor, Action: "deploy.vm", Target: fmt.Sprintf("vm:%s/%d", req.Cluster, d.vmid),
 		Outcome: audit.OutcomeSuccess,
 		Details: map[string]any{"job_id": jobID, "name": req.Name, "node": d.node, "template_vmid": req.TemplateVMID,
 			"os": req.OS, "apps": req.Apps, "cleaned_up": cleaned},
+	}
+	if d.report != nil {
+		ev.Details["verification"] = d.report.Summary()
+		ev.Details["test_run"] = req.Verify != nil && req.Verify.DestroyAfter
 	}
 	if err != nil {
 		ev.Outcome, ev.Reason = audit.OutcomeFailure, truncate(err.Error(), 300)
@@ -227,6 +257,9 @@ func (d *deployment) run(ctx context.Context) (*Result, error) {
 		if d.vmid, err = d.c.NextID(ctx); err != nil {
 			return nil, fmt.Errorf("next VMID: %w", err)
 		}
+	}
+	if err := d.preflight(ctx, tpl); err != nil {
+		return nil, err
 	}
 	mode := "full"
 	if req.LinkedClone {
@@ -310,7 +343,11 @@ func (d *deployment) run(ctx context.Context) (*Result, error) {
 	// 7. Apps.
 	for i, s := range steps {
 		d.step(7, "Installing %s (%d/%d, %s)", s.Name, i+1, len(steps), s.Shell)
-		code, err := d.runScript(ctx, s.Shell, s.Script, "")
+		script, stdin, err := withEnv(s.Shell, s.Script, s.Env)
+		if err != nil {
+			return nil, fmt.Errorf("install %s: %w", s.Name, err)
+		}
+		code, err := d.runScript(ctx, s.Shell, script, stdin)
 		if err != nil {
 			return nil, fmt.Errorf("install %s: %w", s.Name, err)
 		}
@@ -330,9 +367,55 @@ func (d *deployment) run(ctx context.Context) (*Result, error) {
 		d.step(7, "%s installed", s.Name)
 	}
 
+	// 8. Post-deploy script.
+	if req.PostScript != "" {
+		shell := ShellBash
+		if req.OS == OSWindows {
+			shell = ShellPowerShell
+		}
+		d.step(8, "Running the post-deploy script (%d bytes, %s)", len(req.PostScript), shell)
+		code, err := d.runScript(ctx, shell, req.PostScript, "")
+		if err != nil {
+			return nil, fmt.Errorf("post-deploy script: %w", err)
+		}
+		if code != 0 {
+			return nil, fmt.Errorf("post-deploy script exited with code %d", code)
+		}
+		d.step(8, "Post-deploy script finished")
+	}
+
 	d.refreshIPs(ctx, false)
+
+	// 9. Verification.
+	if req.Verify != nil {
+		rep, err := d.verify(ctx, 9, tpl.Get("description"))
+		d.report = rep
+		if err != nil {
+			return nil, err
+		}
+		d.logReport(9, rep)
+		if rep.Failed > 0 {
+			if !req.Verify.WarnOnly {
+				return nil, fmt.Errorf("verification failed: %d check(s) failed: %s", rep.Failed, strings.Join(rep.FailedNames(), ", "))
+			}
+			d.step(9, "%d check(s) failed; recorded as warnings (warn-only verification)", rep.Failed)
+		}
+	}
+	res := &Result{Cluster: req.Cluster, Node: d.node, VMID: d.vmid, Name: req.Name, IPAddresses: d.ips, Apps: req.Apps,
+		Verification: d.report}
+
+	// 10. Test run: remove the VM again.
+	if req.Verify != nil && req.Verify.DestroyAfter {
+		d.step(10, "Test run: deleting VM %d", d.vmid)
+		if err := d.destroy(ctx); err != nil {
+			return nil, fmt.Errorf("test run: delete VM %d: %w (remove it manually)", d.vmid, err)
+		}
+		d.destroyed, res.Destroyed = true, true
+		d.log.Printf("Test run of %q on %s/%s passed (%s); VM %d deleted.", req.Name, req.Cluster, d.node, d.report.Summary(), d.vmid)
+		return res, nil
+	}
 	d.log.Printf("Deployment of %q (VM %d on %s) succeeded. IP addresses: %s", req.Name, d.vmid, d.node, orNone(d.ips))
-	return &Result{Cluster: req.Cluster, Node: d.node, VMID: d.vmid, Name: req.Name, IPAddresses: d.ips, Apps: req.Apps}, nil
+	return res, nil
 }
 
 func osOf(cfg proxmox.VMConfig) string {
@@ -738,6 +821,9 @@ func (d *deployment) emit(out, prefix string, capture *strings.Builder) {
 	if capture != nil {
 		capture.WriteString(out)
 	}
+	if d.quiet {
+		return
+	}
 	for _, line := range strings.Split(strings.TrimRight(out, "\r\n"), "\n") {
 		line = strings.TrimRight(line, "\r")
 		if line == "" || line == rebootMarker {
@@ -756,27 +842,34 @@ func (d *deployment) cleanup() bool {
 		d.log.Printf("VM %d left in place for inspection (cleanup on failure not selected)", d.vmid)
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	d.log.Printf("Cleanup: destroying VM %d on %s", d.vmid, d.node)
-	if st, err := d.c.VMStatus(ctx, d.node, d.vmid); err == nil && st.Status == "running" {
-		if upid, err := d.c.Stop(ctx, d.node, d.vmid); err == nil {
-			_ = waitTask(ctx, d.c, upid, 5*time.Minute)
-		}
-	} else if errors.Is(err, proxmox.ErrNotFound) {
-		d.log.Printf("Cleanup: VM %d does not exist", d.vmid)
+	if d.destroyed {
 		return true
 	}
-	upid, err := d.c.DeleteVM(ctx, d.node, d.vmid)
-	if err == nil {
-		err = waitTask(ctx, d.c, upid, 5*time.Minute)
-	}
-	if err != nil {
+	d.log.Printf("Cleanup: destroying VM %d on %s", d.vmid, d.node)
+	if err := d.destroy(context.Background()); err != nil {
 		d.log.Printf("Cleanup FAILED: %v (remove VM %d manually)", err, d.vmid)
 		return false
 	}
 	d.log.Printf("Cleanup: VM %d destroyed", d.vmid)
 	return true
+}
+
+// destroy stops and deletes the VM. It outlives a canceled job context.
+func (d *deployment) destroy(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	defer cancel()
+	if st, err := d.c.VMStatus(ctx, d.node, d.vmid); err == nil && st.Status == "running" {
+		if upid, err := d.c.Stop(ctx, d.node, d.vmid); err == nil {
+			_ = waitTask(ctx, d.c, upid, 5*time.Minute)
+		}
+	} else if errors.Is(err, proxmox.ErrNotFound) {
+		return nil
+	}
+	upid, err := d.c.DeleteVM(ctx, d.node, d.vmid)
+	if err == nil {
+		err = waitTask(ctx, d.c, upid, 5*time.Minute)
+	}
+	return err
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

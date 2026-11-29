@@ -134,5 +134,29 @@
     <label class="check"><input type="checkbox" name="apps" value="{{.ID}}"{{if $f.HasApp .ID}} checked{{end}}> {{.Name}}{{with .Description}} <span class="hint">{{.}}</span>{{end}}</label>
   {{end}}</div>{{else}}<p class="muted">No apps are available for {{.OS}} yet.</p>{{end}}
 </fieldset>
+<fieldset>
+  <legend>Post-deploy script</legend>
+  <label class="wide">{{if eq .OS "windows"}}PowerShell (runs as SYSTEM){{else}}Bash (runs as root){{end}}, optional
+    <textarea name="post_script" rows="6" spellcheck="false" placeholder="{{if eq .OS "windows"}}Set-ItemProperty -Path 'HKLM:\SOFTWARE\Contoso' -Name Role -Value web{{else}}systemctl enable --now nginx{{end}}">{{$f.PostScript}}</textarea>
+    <span class="hint">Runs after the apps through the guest agent; a non-zero exit code fails the deployment. Stored with the job, so do not put secrets in it.</span>
+  </label>
+</fieldset>
+<fieldset>
+  <legend>Verification and test run</legend>
+  <input type="hidden" name="verify_touched" value="1">
+  <label class="check"><input type="checkbox" name="verify" value="1"{{if $f.Verify}} checked{{end}}> Verify the VM after deployment
+    <span class="hint">OS (release, hostname, {{if eq .OS "windows"}}domain, activation, pending reboot{{else}}cloud-init, systemd, pending reboot{{end}}, disk), network (address, route, gateway, DNS) and every app's verify command. Results appear in the job log and the deployment history.</span></label>
+  <label class="check"><input type="checkbox" name="verify_template_apps" value="1"{{if $f.VerifyTemplateApps}} checked{{end}}> Also re-check the apps baked into the template</label>
+  <div class="grid">
+    <label>Names to resolve in the guest<input name="verify_dns" value="{{$f.VerifyDNS}}" placeholder="example.com dc01.corp.example"></label>
+    <label>URLs to fetch from the guest<input name="verify_urls" value="{{$f.VerifyURLs}}" placeholder="https://example.com/"></label>
+    <label>TCP targets the guest must reach<input name="verify_tcp" value="{{$f.VerifyTCP}}" placeholder="10.0.0.53:53 db01:5432"></label>
+    <label>Ports PerfectImage must reach on the VM<input name="verify_ports" value="{{if $f.VerifyTouched}}{{$f.VerifyPorts}}{{else if eq .OS "linux"}}22{{end}}" placeholder="{{if eq .OS "windows"}}3389 5985{{else}}22{{end}}" inputmode="numeric"></label>
+  </div>
+  <span class="hint">Separate entries with spaces or commas; at most 10 of each. A refused port proves the VM is on the network but nothing listens; a timeout means it is unreachable or filtered.</span>
+  <label class="check"><input type="checkbox" name="verify_warn_only" value="1"{{if $f.VerifyWarnOnly}} checked{{end}}> Record failed checks as warnings instead of failing the deployment</label>
+  <label class="check"><input type="checkbox" name="test_run" value="1"{{if $f.TestRun}} checked{{end}}> Test run: delete the VM once it passes verification
+    <span class="hint">Use it to prove a template, target node, storage, network or account works end to end. A VM that fails is kept for inspection unless "Delete the VM if any step fails" is ticked.</span></label>
+</fieldset>
 {{end}}
 {{end}}

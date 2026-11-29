@@ -18,6 +18,7 @@
 <div class="actions">
   <a href="/catalog/bundles/{{.ID}}/edit">Edit{{if not $.Data.IsOverride}} (creates an override){{end}}</a>
   <a href="/catalog/bundles/{{.ID}}/clone">Clone</a>
+  <a href="/catalog/bundles/{{.ID}}/yaml">Edit YAML</a>
   {{if $.Data.IsOverride}}
   <form method="post" action="/catalog/bundles/{{.ID}}/revert" class="inline">
     {{with $.CSRFToken}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}

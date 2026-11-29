@@ -3,7 +3,9 @@ package packer
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,6 +125,98 @@ func TestSeedISO(t *testing.T) {
 		_ = f.Close()
 		if !bytes.Equal(got, want) {
 			t.Errorf("%s: %d bytes, want %d", name, len(got), len(want))
+		}
+	}
+}
+
+// TestWindowsSeed renders each Windows answer file for the default and a
+// chosen edition, checks it is well-formed XML with the credentials and
+// edition in place, and packs the full seed into an ISO.
+func TestWindowsSeed(t *testing.T) {
+	const pw = `Pa<ss>&"word`
+	for _, id := range []string{"windows-11", "windows-server-2022", "windows-server-2025"} {
+		t.Run(id, func(t *testing.T) {
+			img := embeddedImage(t, id)
+			if img.Seed == nil || img.Seed.Label != "PIUNATTEND" {
+				t.Fatalf("seed = %+v", img.Seed)
+			}
+			editions := []string{""}
+			editions = append(editions, img.Editions...)
+			for _, ed := range editions {
+				files, err := RenderSeed(img, SeedData{Username: BuildUsername, Password: pw, WindowsEdition: ed})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, n := range []string{"autounattend.xml", "virtio.ps1", "winrm.ps1"} {
+					if len(files[n]) == 0 {
+						t.Fatalf("%s missing or empty", n)
+					}
+				}
+				x := files["autounattend.xml"]
+				if err := wellFormed(x); err != nil {
+					t.Fatalf("edition %q: autounattend.xml is not well-formed: %v", ed, err)
+				}
+				var v struct {
+					Settings []struct {
+						Pass       string `xml:"pass,attr"`
+						Components []struct {
+							Name     string `xml:"name,attr"`
+							Metadata []struct {
+								Value string `xml:"Value"`
+							} `xml:"ImageInstall>OSImage>InstallFrom>MetaData"`
+							Accounts []struct {
+								Name     string `xml:"Name"`
+								Password string `xml:"Password>Value"`
+							} `xml:"UserAccounts>LocalAccounts>LocalAccount"`
+							Paths []string `xml:"DriverPaths>PathAndCredentials>Path"`
+						} `xml:"component"`
+					} `xml:"settings"`
+				}
+				if err := xml.Unmarshal(x, &v); err != nil {
+					t.Fatal(err)
+				}
+				var image, user, pass string
+				var paths int
+				for _, s := range v.Settings {
+					for _, c := range s.Components {
+						for _, m := range c.Metadata {
+							image = m.Value
+						}
+						for _, a := range c.Accounts {
+							user, pass = a.Name, a.Password
+						}
+						paths += len(c.Paths)
+					}
+				}
+				want := ed
+				if want == "" {
+					want = map[string]string{"windows-11": "Windows 11 Pro",
+						"windows-server-2022": "Windows Server 2022 SERVERSTANDARD",
+						"windows-server-2025": "Windows Server 2025 SERVERSTANDARD"}[id]
+				}
+				if image != want || user != BuildUsername || pass != pw || paths != 25 {
+					t.Fatalf("edition %q: image=%q user=%q pass ok=%t driver paths=%d", ed, image, user, pass == pw, paths)
+				}
+				if b, _ := fs.ReadFile(img.Files, "scripts/winrm.ps1"); !bytes.Equal(b, files["winrm.ps1"]) {
+					t.Fatal("winrm.ps1 not copied verbatim")
+				}
+			}
+			files, _ := RenderSeed(img, SeedData{Username: BuildUsername, Password: "x"})
+			iso, err := SeedISO(img.Seed.Label, files)
+			if err != nil || len(iso) < 32768 {
+				t.Fatalf("seed ISO: %d bytes, %v", len(iso), err)
+			}
+		})
+	}
+}
+
+func wellFormed(b []byte) error {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	for {
+		if _, err := d.Token(); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
 		}
 	}
 }

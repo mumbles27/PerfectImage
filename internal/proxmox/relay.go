@@ -97,7 +97,7 @@ func StartRelay(o RelayOptions) (*Relay, error) {
 		},
 	}
 	r.srv = &http.Server{
-		Handler:           r.guard(proxy),
+		Handler:           accessLog(log, r.guard(proxy)),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
@@ -111,6 +111,36 @@ func StartRelay(o RelayOptions) (*Relay, error) {
 	log.Info("proxmox relay listening", "addr", r.host)
 	return r, nil
 }
+
+// accessLog records every relayed request at debug level: method, path,
+// status and duration. Never headers, query strings or bodies: they carry the
+// API token, and request bodies can carry passwords (cipassword, ...).
+func accessLog(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !log.Enabled(req.Context(), slog.LevelDebug) {
+			next.ServeHTTP(w, req)
+			return
+		}
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, req)
+		log.Debug("relay request", "method", req.Method, "path", req.URL.Path,
+			"status", sw.status, "duration_ms", time.Since(start).Milliseconds())
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// Unwrap lets http.ResponseController (used by ReverseProxy) reach Flush.
+func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 func (r *Relay) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

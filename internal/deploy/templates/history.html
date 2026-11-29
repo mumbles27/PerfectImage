@@ -5,7 +5,7 @@
 
 {{if .Data.Deployments}}
 <table class="table">
-  <thead><tr><th>Created</th><th>Name</th><th>Cluster / node</th><th>VMID</th><th>Template</th><th>OS</th><th>Status</th><th>IPs</th><th>By</th></tr></thead>
+  <thead><tr><th>Created</th><th>Name</th><th>Cluster / node</th><th>VMID</th><th>Template</th><th>OS</th><th>Status</th><th>Verification</th><th>IPs</th><th>By</th></tr></thead>
   <tbody>
   {{range .Data.Deployments}}
   <tr>
@@ -16,8 +16,17 @@
     <td>{{.Template}}</td>
     <td>{{.OS}}</td>
     <td>{{if $.Data.CanViewJobs}}<a href="/jobs/{{.JobID}}">{{end}}<span class="status status-{{.Status}}">{{.Status}}</span>{{if $.Data.CanViewJobs}}</a>{{end}}
-      {{if .CleanedUp}}<span class="badge">cleaned up</span>{{end}}
+      {{if .TestRun}}<span class="badge">test run</span>{{end}}
+      {{if .CleanedUp}}<span class="badge">{{if .TestRun}}VM deleted{{else}}cleaned up{{end}}</span>{{end}}
       {{with .Error}}<div class="small error-text">{{.}}</div>{{end}}</td>
+    <td>{{with .Verification}}
+      <details class="verification">
+        <summary class="{{if .Failed}}error-text{{else if .Warnings}}warn-text{{end}}">{{.Summary}}</summary>
+        <table class="table small">
+          {{range .Checks}}<tr><td><span class="check-{{.Status}}">{{.Status}}</span></td><td>{{.Category}}/{{.Name}}</td><td>{{.Detail}}</td></tr>
+          {{end}}
+        </table>
+      </details>{{else}}<span class="muted">—</span>{{end}}</td>
     <td class="small">{{.IPAddresses}}</td>
     <td>{{.RequestedBy}}</td>
   </tr>

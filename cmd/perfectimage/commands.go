@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -15,6 +16,8 @@ import (
 	"github.com/mumbles27/PerfectImage/internal/app"
 	"github.com/mumbles27/PerfectImage/internal/cli"
 	"github.com/mumbles27/PerfectImage/internal/config"
+	"github.com/mumbles27/PerfectImage/internal/setup"
+	"github.com/mumbles27/PerfectImage/internal/tray"
 )
 
 func init() {
@@ -23,6 +26,9 @@ func init() {
 	cli.Register(cli.Command{Name: "uninstall", Summary: "Remove the installed service", Run: controlCmd("uninstall")})
 	cli.Register(cli.Command{Name: "start", Summary: "Start the installed service", Run: controlCmd("start")})
 	cli.Register(cli.Command{Name: "stop", Summary: "Stop the installed service", Run: controlCmd("stop")})
+	cli.Register(cli.Command{Name: "restart", Summary: "Restart the installed service", Run: controlCmd("restart")})
+	cli.Register(cli.Command{Name: "setup", Summary: "Guided install, upgrade or uninstall (--uninstall) of the service", Run: runSetup})
+	cli.Register(cli.Command{Name: "tray", Summary: "Show the tray icon (Windows): service status, open console, start/stop", Run: runTray})
 	cli.Register(cli.Command{Name: "status", Summary: "Show the installed service status", Run: runStatus})
 	cli.Register(cli.Command{Name: "version", Summary: "Print the version", Run: func(_ context.Context, env *cli.Env, _ []string) error {
 		_, err := fmt.Fprintln(env.Stdout, env.Version)
@@ -131,4 +137,20 @@ func runStatus(_ context.Context, env *cli.Env, args []string) error {
 		fmt.Fprintln(env.Stdout, "unknown")
 	}
 	return nil
+}
+
+func runSetup(ctx context.Context, env *cli.Env, args []string) error {
+	return setup.Run(ctx, setup.Env{In: os.Stdin, Out: env.Stdout, Version: env.Version}, args)
+}
+
+func runTray(ctx context.Context, env *cli.Env, args []string) error {
+	fs := flag.NewFlagSet("tray", flag.ContinueOnError)
+	fs.SetOutput(env.Stderr)
+	o := tray.Options{Version: env.Version}
+	fs.StringVar(&o.URL, "url", tray.DefaultURL, "web console URL")
+	fs.BoolVar(&o.WaitForExit, "wait-for-exit", false, "wait for a running tray icon to exit first (used after an upgrade)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return tray.Run(ctx, o)
 }

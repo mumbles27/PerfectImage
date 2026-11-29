@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Unattended Windows setup answer file, rendered by Packer's templatefile()
-  and served from the PIUNATTEND CD (cd_content). Windows Setup scans all
-  removable media for autounattend.xml.
-
-  Variables: username, password, image_name, product_key, virtio_dir.
-  The password is a random per-build value; Panther's cached copy of this
-  file is deleted by scripts/cleanup.ps1.
+  Unattended Windows setup answer file. PerfectImage renders it per build
+  (Go text/template: .Username, .Password, .WindowsEdition) onto the
+  PIUNATTEND seed ISO together with virtio.ps1 and winrm.ps1; Windows
+  Setup scans all removable media for autounattend.xml. The ISO is
+  deleted when the build ends. The password is a random per-build value;
+  Panther's cached copy of this file is deleted by scripts/cleanup.ps1.
 -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
   <settings pass="windowsPE">
@@ -22,11 +21,81 @@
     <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <!-- The virtio-win ISO can land on any drive letter; list the plausible ones. -->
       <DriverPaths>
-%{ for i, d in flatten([for l in ["D", "E", "F", "G", "H"] : [for p in ["vioscsi", "NetKVM", "viostor", "Balloon", "vioserial"] : "${l}:\\${p}\\${virtio_dir}\\amd64"]]) ~}
-        <PathAndCredentials wcm:action="add" wcm:keyValue="${i + 1}" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-          <Path>${d}</Path>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="1" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>D:\vioscsi\w11\amd64</Path>
         </PathAndCredentials>
-%{ endfor ~}
+        <PathAndCredentials wcm:action="add" wcm:keyValue="2" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>D:\NetKVM\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="3" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>D:\viostor\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="4" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>D:\Balloon\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="5" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>D:\vioserial\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="6" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>E:\vioscsi\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="7" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>E:\NetKVM\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="8" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>E:\viostor\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="9" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>E:\Balloon\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="10" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>E:\vioserial\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="11" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>F:\vioscsi\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="12" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>F:\NetKVM\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="13" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>F:\viostor\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="14" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>F:\Balloon\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="15" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>F:\vioserial\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="16" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>G:\vioscsi\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="17" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>G:\NetKVM\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="18" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>G:\viostor\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="19" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>G:\Balloon\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="20" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>G:\vioserial\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="21" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>H:\vioscsi\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="22" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>H:\NetKVM\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="23" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>H:\viostor\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="24" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>H:\Balloon\w11\amd64</Path>
+        </PathAndCredentials>
+        <PathAndCredentials wcm:action="add" wcm:keyValue="25" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Path>H:\vioserial\w11\amd64</Path>
+        </PathAndCredentials>
       </DriverPaths>
     </component>
     <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -73,12 +142,19 @@
           </ModifyPartitions>
         </Disk>
       </DiskConfiguration>
+      <!-- No updates from Microsoft during Setup: they stall the install for
+           minutes with no visible progress, and the build's own OS-updates
+           step patches the image later anyway. -->
+      <DynamicUpdate>
+        <Enable>false</Enable>
+        <WillShowUI>Never</WillShowUI>
+      </DynamicUpdate>
       <ImageInstall>
         <OSImage>
           <InstallFrom>
             <MetaData wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
               <Key>/IMAGE/NAME</Key>
-              <Value>${image_name}</Value>
+              <Value>{{if .WindowsEdition}}{{xml .WindowsEdition}}{{else}}Windows 11 Pro{{end}}</Value>
             </MetaData>
           </InstallFrom>
           <InstallTo>
@@ -90,13 +166,11 @@
       </ImageInstall>
       <UserData>
         <AcceptEula>true</AcceptEula>
-%{ if product_key != "" ~}
         <!-- Microsoft-published generic setup key; it selects the edition and does not activate. -->
         <ProductKey>
-          <Key>${product_key}</Key>
+          <Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key>
           <WillShowUI>OnError</WillShowUI>
         </ProductKey>
-%{ endif ~}
       </UserData>
     </component>
   </settings>
@@ -126,16 +200,16 @@
       </OOBE>
       <UserAccounts>
         <AdministratorPassword>
-          <Value>${password}</Value>
+          <Value>{{xml .Password}}</Value>
           <PlainText>true</PlainText>
         </AdministratorPassword>
         <LocalAccounts>
           <LocalAccount wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-            <Name>${username}</Name>
-            <DisplayName>${username}</DisplayName>
+            <Name>{{xml .Username}}</Name>
+            <DisplayName>{{xml .Username}}</DisplayName>
             <Group>Administrators</Group>
             <Password>
-              <Value>${password}</Value>
+              <Value>{{xml .Password}}</Value>
               <PlainText>true</PlainText>
             </Password>
           </LocalAccount>
@@ -144,9 +218,9 @@
       <AutoLogon>
         <Enabled>true</Enabled>
         <LogonCount>3</LogonCount>
-        <Username>${username}</Username>
+        <Username>{{xml .Username}}</Username>
         <Password>
-          <Value>${password}</Value>
+          <Value>{{xml .Password}}</Value>
           <PlainText>true</PlainText>
         </Password>
       </AutoLogon>

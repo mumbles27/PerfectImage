@@ -7,8 +7,9 @@
 #
 # Install media is user-supplied: upload a Windows ISO and the virtio-win ISO
 # to Proxmox storage and set iso_file / virtio_iso_file.
-# The answer file and scripts are delivered on a generated CD (cd_content),
-# which needs xorriso (or mkisofs/genisoimage/oscdimg) on the Packer host.
+# The answer file and first-logon scripts come on a per-build seed ISO that
+# PerfectImage builds in-process and uploads (image.yaml seed:), so no
+# xorriso/oscdimg is needed on the PerfectImage host.
 
 packer {
   required_plugins {
@@ -106,7 +107,7 @@ variable "virtio_iso_file" {
 variable "windows_image_name" {
   type        = string
   default     = "Windows 11 Pro"
-  description = "Edition name inside install.wim (/IMAGE/NAME)."
+  description = "Edition name inside install.wim. The seed answer file gets the edition from PerfectImage; kept for templates that render their own answer file."
 }
 
 variable "build_username" {
@@ -118,6 +119,12 @@ variable "build_password" {
   type        = string
   sensitive   = true
   description = "Temporary password of the build user; random per build."
+}
+
+variable "seed_iso_file" {
+  type        = string
+  default     = ""
+  description = "Per-build seed ISO uploaded by PerfectImage (answer file and first-logon scripts)."
 }
 
 source "proxmox-iso" "image" {
@@ -177,29 +184,27 @@ source "proxmox-iso" "image" {
     unmount  = true
   }
 
+  # Answer file, virtio.ps1 and winrm.ps1 on the per-build PIUNATTEND seed ISO.
   additional_iso_files {
-    type             = "sata"
-    cd_label         = "PIUNATTEND"
-    iso_storage_pool = var.iso_storage_pool
-    unmount          = true
-    cd_files = [
-      "${path.root}/scripts/virtio.ps1",
-      "${path.root}/scripts/winrm.ps1",
-    ]
-    cd_content = {
-      "autounattend.xml" = templatefile("${path.root}/answer/autounattend.pkrtpl.xml", {
-        username    = var.build_username
-        password    = var.build_password
-        image_name  = var.windows_image_name
-        product_key = "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
-        virtio_dir  = "w11"
-      })
-    }
+    type     = "sata"
+    iso_file = var.seed_iso_file
+    unmount  = true
   }
 
-  boot_wait = "3s"
+  # UEFI Windows media boot only after a keypress at "Press any key to boot
+  # from CD or DVD", which shows for about 5 seconds at a moment that depends
+  # on the host. Tap Enter once a second for 30 seconds: Enter also picks the
+  # default entry if a tap lands in Windows Boot Manager (a space would stop
+  # its countdown and leave the build waiting there), and Setup ignores it
+  # once the answer file drives it.
+  boot_wait = "1s"
   boot_command = [
-    "<spacebar><wait><spacebar><wait><spacebar>"
+    "<enter><wait><enter><wait><enter><wait><enter><wait><enter><wait>",
+    "<enter><wait><enter><wait><enter><wait><enter><wait><enter><wait>",
+    "<enter><wait><enter><wait><enter><wait><enter><wait><enter><wait>",
+    "<enter><wait><enter><wait><enter><wait><enter><wait><enter><wait>",
+    "<enter><wait><enter><wait><enter><wait><enter><wait><enter><wait>",
+    "<enter><wait><enter><wait><enter><wait><enter><wait><enter>"
   ]
 
   communicator   = "winrm"

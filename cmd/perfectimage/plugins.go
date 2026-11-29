@@ -15,5 +15,6 @@ import (
 	_ "github.com/mumbles27/PerfectImage/internal/integration"
 	_ "github.com/mumbles27/PerfectImage/internal/packer"
 	_ "github.com/mumbles27/PerfectImage/internal/proxmox"
+	_ "github.com/mumbles27/PerfectImage/internal/shares"
 	_ "github.com/mumbles27/PerfectImage/internal/siem"
 )

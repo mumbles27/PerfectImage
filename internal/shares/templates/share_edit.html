@@ -1,0 +1,33 @@
+{{define "head"}}<link rel="stylesheet" href="/proxmox/static/forms.css"><script src="/proxmox/static/confirm.js" defer></script>{{end}}
+
+{{define "content"}}
+<p><a href="/settings/shares">&larr; File shares</a></p>
+<h1>File share {{.Data.In.Name}}</h1>
+<p class="small">Used by: {{range $i, $a := .Data.Apps}}{{if $i}}, {{end}}<a href="/catalog/apps/{{$a}}">{{$a}}</a>{{else}}no apps{{end}}</p>
+<form class="form" method="post" action="/settings/shares/{{.Data.ID}}" autocomplete="off">
+  {{with $.CSRFToken}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}
+  {{template "share-form" .Data}}
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+<form method="post" action="/settings/shares/{{.Data.ID}}/delete" class="inline" data-confirm="Delete the file share {{.Data.In.Name}}?">
+  {{with $.CSRFToken}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}
+  <button type="submit" class="danger"{{if .Data.Apps}} disabled title="Used by apps"{{end}}>Delete file share</button>
+</form>
+{{end}}
+
+{{define "share-form"}}
+{{with .Error}}<div class="alert alert-error" role="alert">{{.}}</div>{{end}}
+<div class="grid">
+  <label>Name<input name="name" value="{{.In.Name}}" readonly>
+    <span class="hint">Apps refer to the share by this name, so it cannot change.</span></label>
+  <label>Path (UNC)<input name="unc" value="{{.In.UNC}}" required placeholder="\\fileserver\software">
+    <span class="hint">A share or a folder in it. Use a name or IP the VMs can resolve.</span></label>
+  <label>Account<input name="username" value="{{.In.Username}}" placeholder="CORP\svc-installs" autocomplete="off">
+    <span class="hint">user, DOMAIN\user or user@domain. Read access is enough. Empty: the VM itself (Windows) or guest (Linux).</span></label>
+  <label>Password
+    <input name="password" type="password" autocomplete="new-password" placeholder="{{if .HasPassword}}(stored, leave blank to keep){{end}}">
+    <span class="hint">Sealed in the database; never shown again.</span></label>
+  <label class="wide">Description<input name="description" value="{{.In.Description}}" maxlength="200"></label>
+  {{if .HasPassword}}<label class="check wide"><input type="checkbox" name="clear_password" value="1"> Remove the stored password</label>{{end}}
+</div>
+{{end}}

@@ -54,7 +54,7 @@ func (r *CatalogResolver) Resolve(_ context.Context, os string, appIDs []string)
 		}
 		out := make([]deploy.InstallStep, 0, len(steps))
 		for _, s := range steps {
-			out = append(out, deploy.InstallStep{Name: s.Name, Shell: deploy.ShellPowerShell, Script: s.Script, VerifyScript: s.VerifyScript})
+			out = append(out, deploy.InstallStep{Name: s.Name, Shell: deploy.ShellPowerShell, Script: s.Script, VerifyScript: s.VerifyScript, Env: s.Env})
 		}
 		return out, nil
 	case deploy.OSLinux:
@@ -95,6 +95,7 @@ func (r *CatalogResolver) resolveLinux(c *catalog.Catalog, appIDs []string) ([]d
 	out := make([]deploy.InstallStep, 0, len(order))
 	for _, id := range order {
 		var name string
+		var env map[string]string
 		var install, verify strings.Builder
 		hasVerify := false
 		for i, f := range linuxFamilies {
@@ -112,6 +113,12 @@ func (r *CatalogResolver) resolveLinux(c *catalog.Catalog, appIDs []string) ([]d
 				continue
 			}
 			name = s.Name
+			for k, v := range s.Env {
+				if env == nil {
+					env = map[string]string{}
+				}
+				env[k] = v
+			}
 			writeSubshell(&install, s.Script)
 			if strings.TrimSpace(s.VerifyScript) != "" {
 				hasVerify = true
@@ -122,7 +129,7 @@ func (r *CatalogResolver) resolveLinux(c *catalog.Catalog, appIDs []string) ([]d
 		}
 		install.WriteString("else\n  echo 'no supported package manager (apt-get, dnf or yum) found on this guest' >&2\n  exit 1\nfi\n")
 		verify.WriteString("else\n  exit 1\nfi\n")
-		st := deploy.InstallStep{Name: name, Shell: deploy.ShellBash, Script: install.String()}
+		st := deploy.InstallStep{Name: name, Shell: deploy.ShellBash, Script: install.String(), Env: env}
 		if hasVerify {
 			st.VerifyScript = verify.String()
 		}

@@ -237,3 +237,65 @@ func TestDeleteTemplate(t *testing.T) {
 		t.Errorf("audits = %v", got)
 	}
 }
+
+func TestWizardVerification(t *testing.T) {
+	e := newWebEnv(t)
+	// The Linux form defaults to verification with template apps and SSH reachability.
+	_, body := e.do(t, http.MethodGet, "/deploy/osfields?cluster=lab&template=pve1/9000", "", nil)
+	for _, want := range []string{`name="verify" value="1" checked`, `name="verify_template_apps" value="1" checked`,
+		`name="verify_ports" value="22"`, `name="test_run" value="1">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("linux os fields missing %q", want)
+		}
+	}
+	base := url.Values{
+		"cluster": {"lab"}, "template": {"pve1/9000"}, "node": {"pve1"}, "storage": {"local-lvm"}, "name": {"web01"},
+		"cores": {"2"}, "memory_mb": {"2048"}, "bridge": {"vmbr0"}, "ip_mode": {"dhcp"}, "verify_touched": {"1"},
+	}
+	submit := func(extra url.Values) (int, string, *Request) {
+		form := url.Values{}
+		for k, v := range base {
+			form[k] = v
+		}
+		for k, v := range extra {
+			form[k] = v
+		}
+		n := len(e.enq.payloads)
+		resp, body := e.do(t, http.MethodPost, "/deploy", rbac.RoleOperator, form)
+		if len(e.enq.payloads) == n {
+			return resp.StatusCode, body, nil
+		}
+		var req Request
+		_ = json.Unmarshal(e.enq.payloads[n], &req)
+		return resp.StatusCode, body, &req
+	}
+
+	_, body, req := submit(url.Values{"verify": {"1"}, "verify_template_apps": {"1"}, "test_run": {"1"},
+		"verify_dns": {"example.com, dc01"}, "verify_urls": {"https://example.com/"}, "verify_tcp": {"10.0.0.53:53"},
+		"verify_ports": {"22 80"}})
+	if req == nil || req.Verify == nil {
+		t.Fatalf("verified test run not enqueued:\n%s", body)
+	}
+	v := req.Verify
+	if !v.TemplateApps || !v.DestroyAfter || v.WarnOnly || strings.Join(v.DNSNames, ",") != "example.com,dc01" ||
+		len(v.HostPorts) != 2 || v.HostPorts[1] != 80 || v.TCP[0] != "10.0.0.53:53" {
+		t.Errorf("verify = %+v", v)
+	}
+	list, _ := e.hist.List(context.Background(), 10)
+	if len(list) == 0 || !list[0].TestRun {
+		t.Errorf("history row not marked as test run: %+v", list)
+	}
+
+	if _, _, req := submit(nil); req == nil || req.Verify != nil {
+		t.Errorf("unticked verify still verifies: %+v", req)
+	}
+	if status, body, req := submit(url.Values{"test_run": {"1"}}); req != nil || status != http.StatusUnprocessableEntity ||
+		!strings.Contains(body, "A test run needs verification") {
+		t.Errorf("test run without verification = %d", status)
+	}
+	if status, body, _ := submit(url.Values{"verify": {"1"}, "verify_urls": {"ftp://x/"}, "verify_ports": {"ssh"}}); status != http.StatusUnprocessableEntity ||
+		!strings.Contains(body, "http:// or https://") || !strings.Contains(body, "is not a number") ||
+		!strings.Contains(body, `value="ftp://x/"`) {
+		t.Errorf("bad verification input = %d\n%s", status, body)
+	}
+}

@@ -235,6 +235,15 @@ func (s *Service) run(ctx context.Context, req BuildRequest, workdir string, log
 	} else {
 		log.Printf("    apps:     none")
 	}
+	if st := req.Settings; st.Timezone != "" || st.Locale != "" || st.Keyboard != "" || st.WindowsEdition != "" {
+		log.Printf("    settings: timezone=%q locale=%q keyboard=%q edition=%q", st.Timezone, st.Locale, st.Keyboard, st.WindowsEdition)
+	}
+	if req.Settings.Updates {
+		log.Printf("    updates:  install all available OS updates")
+	}
+	if req.PostScript.Script != "" {
+		log.Printf("    post-install script: %d bytes (reboot after: %t)", len(req.PostScript.Script), req.PostScript.Reboot)
+	}
 
 	cp := s.creds()
 	if cp == nil {
@@ -276,9 +285,12 @@ func (s *Service) run(ctx context.Context, req BuildRequest, workdir string, log
 		defer cleanup()
 		vars = append(vars, Var{"seed_iso_file", volid})
 	}
-	if err := Render(workdir, img, steps, vars); err != nil {
+	allSteps := req.Steps(img, steps)
+	if err := Render(workdir, img, allSteps, vars); err != nil {
 		return nil, "", fmt.Errorf("render workdir: %w", err)
 	}
+	// File share credentials: environment only, and redacted from the log.
+	stepSecrets := StepSecrets(allSteps)
 	log.Printf("==> rendered workdir %s", workdir)
 
 	bin, err := s.binary(ctx)
@@ -302,7 +314,14 @@ func (s *Service) run(ctx context.Context, req BuildRequest, workdir string, log
 		"PROXMOX_TOKEN="+secret,
 		"PKR_VAR_build_password="+password,
 	)
-	redact := newRedactor(password, secret)
+	hidden := []string{password, secret}
+	for name, v := range stepSecrets {
+		env = append(env, "PKR_VAR_"+name+"="+v)
+		if strings.Contains(name, "password") {
+			hidden = append(hidden, v)
+		}
+	}
+	redact := newRedactor(hidden...)
 	r := Runner{Binary: bin, Dir: workdir, Env: env, Grace: s.cfg.InterruptGrace}
 	raw := func(line string) { log.Printf("%s", redact(line)) }
 
@@ -348,7 +367,7 @@ func (s *Service) uploadSeed(ctx context.Context, img *catalog.Image, req BuildR
 	if ss == nil {
 		return "", nil, ErrNoSeedStore
 	}
-	files, err := RenderSeed(img, SeedData{Username: BuildUsername, Password: password})
+	files, err := RenderSeed(img, SeedData{Username: BuildUsername, Password: password, WindowsEdition: req.Settings.WindowsEdition})
 	if err != nil {
 		return "", nil, err
 	}

@@ -1,0 +1,156 @@
+{{define "head"}}<link rel="stylesheet" href="/proxmox/static/forms.css"><link rel="stylesheet" href="/catalog/static/catalog.css"><script src="/catalog/static/appform.js" defer></script>{{end}}
+{{define "content"}}
+{{with .Data}}
+<p><a href="/catalog?tab=apps">&larr; Apps</a></p>
+<h1>{{$.Title}}{{if .OriginalID}}: {{.Form.Name}}{{end}}</h1>
+<p class="hint">Choose where the app comes from on each OS: a <strong>package repository</strong> (winget, Chocolatey, apt, dnf, snap, flatpak), a <strong>file share (SMB)</strong> from <a href="/settings/shares">Settings &gt; File shares</a>, a download or a script. Methods are tried in order until one installs and passes its check. Saved to <code>{{if .WriteDir}}{{.WriteDir}}{{else}}(no override directory configured){{end}}</code>.
+{{if .OriginalID}}<a href="/catalog/apps/{{.OriginalID}}/yaml">Edit as YAML instead</a>{{else}}<a href="/catalog/apps/new/yaml">Write YAML instead</a>{{end}}.</p>
+{{$f := .Form}}
+<form class="form appform" method="post" action="/catalog/apps/form" autocomplete="off">
+  {{with $.CSRFToken}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}
+  <input type="hidden" name="mode" value="{{.Mode}}">
+  <input type="hidden" name="original_id" value="{{.OriginalID}}">
+  <div id="form-problems">{{template "form-problems" $}}</div>
+  <fieldset>
+    <legend>App</legend>
+    <div class="grid">
+      <label>Name<input name="name" value="{{$f.Name}}" required maxlength="80" placeholder="Notepad++"></label>
+      <label>ID<input name="id" value="{{$f.ID}}" required maxlength="63" pattern="[a-z0-9][a-z0-9._\-]*" placeholder="notepadplusplus"{{if .OriginalID}} readonly{{end}}>
+        <span class="hint">Lowercase letters, digits, dots, dashes. Used in builds, bundles and the API{{if .OriginalID}}; clone the app to change it{{end}}.</span></label>
+      <label>Category<select name="category">{{range .Categories}}<option value="{{.}}"{{if eq . $f.Category}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+      <label>Homepage<input name="homepage" type="url" value="{{$f.Homepage}}" placeholder="https://notepad-plus-plus.org"></label>
+      <label class="wide">Description<input name="description" value="{{$f.Description}}" maxlength="200" placeholder="One line shown in the catalog and the build wizard."></label>
+      <label>Depends on
+        <select name="depends_on" multiple size="6">
+          {{$sel := .DependsSel}}{{range .Apps}}<option value="{{.ID}}"{{if index $sel .ID}} selected{{end}}>{{.Name}} ({{.ID}})</option>{{end}}
+        </select>
+        <span class="hint">Installed first. Ctrl-click to pick several.</span></label>
+      <label class="check"><input type="checkbox" name="reboot_required" value="1"{{if $f.Reboot}} checked{{end}}> Restart after installing</label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Windows install methods</legend>
+    <p class="hint">Leave every Source empty if the app is not for Windows.</p>
+    {{range .WinSlots}}{{template "method-slot" .}}{{end}}
+  </fieldset>
+  <fieldset>
+    <legend>Linux install methods</legend>
+    <p class="hint">apt applies to Debian and Ubuntu images, dnf to Rocky, RHEL and Alma. Add one of each to cover both.</p>
+    {{range .LinSlots}}{{template "method-slot" .}}{{end}}
+  </fieldset>
+
+  <div class="actions">
+    <button type="submit" name="action" value="save">Save</button>
+    <button type="submit" name="action" value="validate" class="secondary" hx-post="/catalog/apps/form" hx-vals='{"action": "validate"}' hx-target="#form-problems" hx-swap="innerHTML">Check</button>
+  </div>
+</form>
+{{end}}
+{{end}}
+
+{{define "form-problems"}}
+{{with .Data}}
+{{if .Problems}}
+<div class="problems" role="alert"><strong>{{len .Problems}} problem(s):</strong>
+  <ul>{{range .Problems}}<li>{{.Message}}</li>{{end}}</ul>
+</div>
+{{else if .Validated}}<div class="ok-note">The app definition is valid.</div>{{end}}
+{{if .YAML}}<details class="yaml-preview"><summary>Generated YAML</summary><pre class="script">{{.YAML}}</pre></details>{{end}}
+{{end}}
+{{end}}
+
+{{define "method-slot"}}
+{{$p := .Prefix}}{{$m := .M}}
+<details class="method-slot" data-slot{{if or (eq .N 1) $m.Kind}} open{{end}}>
+  <summary>Method {{.N}}{{if gt .N 1}} (fallback){{end}}{{with $m.Kind}}: <span class="slot-kind">{{.}}</span>{{end}}</summary>
+  <div class="grid">
+    <label>Source
+      <select name="{{$p}}kind" data-kind-select>
+        <option value="">(none)</option>
+        {{range .Sources}}<optgroup label="{{.Label}}">{{range .Kinds}}<option value="{{.Kind}}"{{if eq .Kind $m.Kind}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}
+      </select>
+    </label>
+  </div>
+  {{if eq .OS "windows"}}
+  <div class="grid kf" data-kinds="winget">
+    <label>Package ID<input name="{{$p}}winget_id" value="{{$m.WingetID}}" placeholder="Notepad++.Notepad++"><span class="hint"><code>winget search &lt;name&gt;</code> shows IDs.</span></label>
+    <label>Scope<select name="{{$p}}winget_scope"><option value="">machine</option><option value="user"{{if eq $m.WingetScope "user"}} selected{{end}}>user</option></select></label>
+    <label>Repository<select name="{{$p}}winget_source"><option value="">winget</option><option value="msstore"{{if eq $m.WingetSource "msstore"}} selected{{end}}>msstore</option></select></label>
+  </div>
+  <div class="grid kf" data-kinds="choco">
+    <label>Package<input name="{{$p}}choco_package" value="{{$m.ChocoPackage}}" placeholder="notepadplusplus"><span class="hint">Chocolatey is installed first if needed.</span></label>
+  </div>
+  <div class="grid kf" data-kinds="winget choco">
+    <label>Version<input name="{{$p}}version" value="{{$m.Version}}" placeholder="latest"></label>
+  </div>
+  <div class="grid kf" data-kinds="powershell">
+    <label class="wide">PowerShell script<textarea class="script" name="{{$p}}script" rows="6" spellcheck="false">{{$m.Script}}</textarea><span class="hint">Runs as Administrator (SYSTEM when deploying).</span></label>
+  </div>
+  {{else}}
+  <div class="grid kf" data-kinds="apt dnf">
+    <label class="wide">Packages<input name="{{$p}}packages" value="{{$m.Packages}}" placeholder="nginx nginx-extras"><span class="hint">Space-separated.</span></label>
+  </div>
+  <details class="kf subtle" data-kinds="apt dnf"{{if $m.RepoName}} open{{end}}>
+    <summary>Vendor repository (optional)</summary>
+    <div class="grid">
+      <label>Name<input name="{{$p}}repo_name" value="{{$m.RepoName}}" placeholder="docker"></label>
+      <label>URL<input name="{{$p}}repo_url" value="{{$m.RepoURL}}" placeholder="https://download.docker.com/linux/ubuntu"></label>
+      <label>Signing key URL<input name="{{$p}}repo_key_url" value="{{$m.RepoKeyURL}}" placeholder="https://download.docker.com/linux/ubuntu/gpg"></label>
+      <label>Suite (apt)<input name="{{$p}}repo_suite" value="{{$m.RepoSuite}}" placeholder="{codename}"></label>
+      <label>Components (apt)<input name="{{$p}}repo_components" value="{{$m.RepoComponents}}" placeholder="stable"></label>
+    </div>
+  </details>
+  <div class="grid kf" data-kinds="snap">
+    <label>Snap<input name="{{$p}}snap_name" value="{{$m.SnapName}}" placeholder="code"></label>
+    <label>Channel<input name="{{$p}}snap_channel" value="{{$m.SnapChannel}}" placeholder="latest/stable"></label>
+    <label class="check"><input type="checkbox" name="{{$p}}snap_classic" value="1"{{if $m.SnapClassic}} checked{{end}}> Classic confinement</label>
+  </div>
+  <div class="grid kf" data-kinds="flatpak">
+    <label>Application ID<input name="{{$p}}flatpak_id" value="{{$m.FlatpakID}}" placeholder="org.mozilla.firefox"></label>
+    <label>Remote<input name="{{$p}}flatpak_remote" value="{{$m.FlatpakRemote}}" placeholder="flathub"></label>
+  </div>
+  <div class="grid kf" data-kinds="tarball">
+    <label>Install directory<input name="{{$p}}tar_dest" value="{{$m.TarDest}}" placeholder="/opt/tool"></label>
+    <label>Strip leading folders<input name="{{$p}}tar_strip" type="number" min="0" max="5" value="{{$m.TarStrip}}"></label>
+    <label>Commands to link<input name="{{$p}}tar_bin" value="{{$m.TarBin}}" placeholder="bin/tool"><span class="hint">Linked into /usr/local/bin.</span></label>
+  </div>
+  <div class="grid kf" data-kinds="shell">
+    <label class="wide">Bash script<textarea class="script" name="{{$p}}script" rows="6" spellcheck="false">{{$m.Script}}</textarea><span class="hint">Runs as root.</span></label>
+  </div>
+  {{end}}
+  <div class="grid kf" data-kinds="smb">
+    <label>File share
+      <select name="{{$p}}share">
+        <option value="">Choose…</option>
+        {{range .Shares}}<option value="{{.Name}}"{{if eq .Name $m.Share}} selected{{end}}>{{.Name}} ({{.UNC}})</option>{{end}}
+        {{if .ShareMissing}}<option value="{{$m.Share}}" selected>{{$m.Share}} (not configured)</option>{{end}}
+      </select>
+      <span class="hint">{{if .Shares}}Add more in{{else}}No shares yet: add one in{{end}} <a href="/settings/shares">Settings &gt; File shares</a>.</span></label>
+    <label>Path in the share<input name="{{$p}}share_path" value="{{$m.SharePath}}" placeholder="{{if eq .OS "windows"}}notepad++/npp.8.7.Installer.x64.exe{{else}}agents/agent_1.2_amd64.deb{{end}}"></label>
+    <label>File type<select name="{{$p}}share_type">{{range .Types}}<option value="{{.}}"{{if eq . $m.ShareType}} selected{{end}}>{{.}}</option>{{end}}</select>
+      <span class="hint">{{if eq .OS "windows"}}msi: msiexec /i; exe: run with the arguments; ps1: PowerShell script.{{else}}deb: apt (Debian, Ubuntu); rpm: dnf (RHEL family); sh: bash.{{end}}</span></label>
+  </div>
+  <div class="grid kf" data-kinds="msi exe tarball">
+    <label class="wide">Download URL (https)<input name="{{$p}}url" value="{{$m.URL}}" placeholder="https://example.com/setup.msi"></label>
+  </div>
+  <div class="grid kf" data-kinds="smb msi exe tarball">
+    <label class="wide">SHA-256<input name="{{$p}}sha256" value="{{$m.SHA256}}" maxlength="64" placeholder="{{"64 hex characters"}}">
+      <span class="hint">Required for downloads; optional for file shares. <code>Get-FileHash file</code> or <code>sha256sum file</code>.</span></label>
+  </div>
+  <div class="grid kf" data-kinds="smb msi exe">
+    <label class="wide">Installer arguments<input name="{{$p}}args" value="{{$m.Args}}" placeholder="{{if eq .OS "windows"}}/S  or  /qn /norestart (MSI default){{else}}--quiet{{end}}"></label>
+  </div>
+  {{if eq .OS "linux"}}
+  <div class="grid kf" data-kinds="snap flatpak tarball shell smb">
+    <span class="hint wide">Limit to distro families (neither ticked = all; deb and rpm files pick theirs automatically):</span>
+    <label class="check"><input type="checkbox" name="{{$p}}debian" value="1"{{if $m.Debian}} checked{{end}}> Debian / Ubuntu</label>
+    <label class="check"><input type="checkbox" name="{{$p}}rhel" value="1"{{if $m.RHEL}} checked{{end}}> Rocky / RHEL / Alma</label>
+  </div>
+  {{end}}
+  <div class="grid kf" data-kinds="winget choco smb msi exe powershell apt dnf snap flatpak tarball shell">
+    <label class="wide">Check that it is installed
+      <input name="{{$p}}verify" value="{{$m.Verify}}" placeholder="{{if eq .OS "windows"}}if (Test-Path &quot;$env:ProgramFiles\App\app.exe&quot;) { exit 0 } else { exit 1 }{{else}}command -v app{{end}}">
+      <span class="hint">{{if eq .OS "windows"}}PowerShell{{else}}Bash{{end}} that exits 0 when the app is installed. Used to skip installed apps and to verify builds and deployments.</span></label>
+  </div>
+</details>
+{{end}}

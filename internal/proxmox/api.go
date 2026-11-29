@@ -3,6 +3,7 @@ package proxmox
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -515,6 +516,25 @@ func (c *Client) NextID(ctx context.Context) (int, error) {
 	var id FlexInt
 	err := c.get(ctx, "/cluster/nextid", nil, &id)
 	return int(id), err
+}
+
+// Permissions returns the effective privileges of the authenticated user or
+// API token on path (for example "/vms/100" or "/storage/local-lvm"),
+// including privileges inherited from parent paths and groups. For a
+// privilege-separated token they are the intersection of the token's and the
+// user's ACLs, exactly as PVE evaluates them.
+func (c *Client) Permissions(ctx context.Context, path string) (map[string]bool, error) {
+	var out map[string]map[string]json.RawMessage
+	if err := c.get(ctx, "/access/permissions", url.Values{"path": {path}}, &out); err != nil {
+		return nil, err
+	}
+	privs := map[string]bool{}
+	for _, set := range out {
+		for p := range set {
+			privs[p] = true
+		}
+	}
+	return privs, nil
 }
 
 // Pools lists resource pools.

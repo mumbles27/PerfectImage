@@ -131,21 +131,43 @@ func (c *Catalog) Resolve(os OSFamily, distroFamily string, appIDs []string) ([]
 	}
 	steps := make([]InstallStep, 0, len(apps))
 	for _, a := range apps {
-		steps = append(steps, Step(a, os, distroFamily))
+		st, err := Step(a, os, distroFamily)
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, st)
 	}
 	return steps, nil
 }
 
 // Step builds the install step for one app (methods that do not apply to
-// os/distro are skipped).
-func Step(a *App, os OSFamily, distro string) InstallStep {
+// os/distro are skipped). File shares named by smb methods are looked up
+// here; their credentials go to the step's Env, never into the script.
+func Step(a *App, os OSFamily, distro string) (InstallStep, error) {
 	var methods []Method
-	for _, m := range a.Install.For(os) {
-		if m.AppliesTo(os, distro) {
-			methods = append(methods, m)
-		}
-	}
 	s := InstallStep{AppID: a.ID, Name: a.Name, RebootRequired: a.RebootRequired}
+	for _, m := range a.Install.For(os) {
+		if !m.AppliesTo(os, distro) {
+			continue
+		}
+		if m.SMB != nil {
+			acc, err := lookupShare(m.SMB.Share)
+			if err != nil {
+				return InstallStep{}, fmt.Errorf("app %q: %w", a.ID, err)
+			}
+			sm := *m.SMB
+			sm.access = &acc
+			m.SMB = &sm
+			if acc.Username != "" {
+				u, p := ShareEnv(acc.Name)
+				if s.Env == nil {
+					s.Env = map[string]string{}
+				}
+				s.Env[u], s.Env[p] = acc.Username, acc.Password
+			}
+		}
+		methods = append(methods, m)
+	}
 	if os == Windows {
 		s.Shell = ShellPowerShell
 		s.Script = powershellInstall(a, methods)
@@ -155,5 +177,5 @@ func Step(a *App, os OSFamily, distro string) InstallStep {
 		s.Script = bashInstall(a, methods)
 		s.VerifyScript = bashVerify(methods)
 	}
-	return s
+	return s, nil
 }
