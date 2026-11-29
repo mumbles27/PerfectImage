@@ -35,15 +35,14 @@ func TestSetListenPort(t *testing.T) {
 	}
 }
 
-func TestMoveConfigPort(t *testing.T) {
+func TestRewriteListenPort(t *testing.T) {
 	dir := t.TempDir()
 	o := Options{DataDir: dir, ConfigPath: filepath.Join(dir, "config.yaml"), Port: 8443, Hosts: []string{"localhost"}}
 	if err := os.WriteFile(o.ConfigPath, []byte(configText(o, time.Now())), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	o.Port = 8444
-	s := &installer{o: o, env: Env{Out: &strings.Builder{}}, movedFrom: 8443, movedBy: "other.exe"}
-	if err := s.moveConfigPort(); err != nil {
+	// (moveConfigPort also sets the file's owner, which needs root on Linux.)
+	if err := rewriteListenPort(o.ConfigPath, 8444); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(o.ConfigPath)
@@ -53,8 +52,8 @@ func TestMoveConfigPort(t *testing.T) {
 	if listenPort(cfg.Server.Listen) != 8444 {
 		t.Errorf("listen = %q", cfg.Server.Listen)
 	}
-	if !strings.Contains(s.env.Out.(*strings.Builder).String(), "used by other.exe") {
-		t.Errorf("no step reported: %q", s.env.Out)
+	if _, err := os.Stat(o.ConfigPath + ".new"); err == nil {
+		t.Error("temporary file left behind")
 	}
 }
 
