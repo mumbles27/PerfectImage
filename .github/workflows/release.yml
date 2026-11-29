@@ -1,0 +1,60 @@
+name: Release
+
+# Push a tag such as v1.2.0 (or v1.2.0-rc.1 for a pre-release) to build the
+# release files with scripts/release and publish them as a GitHub release:
+# PerfectImage-Setup-<tag>.exe, the Windows zip, the Linux tarballs and
+# SHA256SUMS. PerfectImage-Setup.exe and "perfectimage setup --release"
+# install from these releases.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          check-latest: true
+      - name: checks
+        run: |
+          out="$(gofmt -l .)"; if [ -n "$out" ]; then echo "::error::gofmt needed: $out"; exit 1; fi
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          (umask 077; go test -count=1 ./...)
+      - name: build release files
+        run: go run ./scripts/release -version "${GITHUB_REF_NAME}"
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          pre=""
+          case "$tag" in *-*) pre="--prerelease" ;; esac
+          cat > notes.md <<EOF
+          ## Install
+
+          **Windows:** download \`PerfectImage-Setup-${tag}.exe\`, run it and click **Install**.
+          It installs PerfectImage as a Windows service with a tray icon, or upgrades an
+          existing installation, and can also install any other published version.
+
+          **Windows, unattended:** \`perfectimage-${tag}-windows-amd64.zip\`, then
+          \`install.cmd --yes\`.
+
+          **Linux:** \`perfectimage-${tag}-linux-amd64.tar.gz\` (or arm64), then
+          \`sudo ./install.sh\`.
+
+          See INSTALL.md in the archives, or docs/install.md. Check downloads against
+          \`SHA256SUMS\`.
+          EOF
+          gh release create "$tag" dist/*.exe dist/*.zip dist/*.tar.gz dist/SHA256SUMS \
+            --title "PerfectImage $tag" --notes-file notes.md --verify-tag $pre

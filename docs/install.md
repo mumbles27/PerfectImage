@@ -1,9 +1,10 @@
 # Installing PerfectImage
 
-PerfectImage installs as a **Windows service** or a **systemd service**
-from a single release archive. A guided setup asks a few questions, sets
-everything up and prints the web console's address and the first admin
-password.
+PerfectImage installs as a **Windows service** or a **systemd service**.
+On Windows, one file does it: download **`PerfectImage-Setup-<version>.exe`**
+from the [GitHub releases](https://github.com/mumbles27/PerfectImage/releases),
+run it and click **Install**. Setup prints or shows the web console's
+address and the first admin password when it is done.
 
 ## Requirements
 
@@ -13,6 +14,9 @@ password.
   setup.
 - Network access from the PerfectImage server to:
   - the Proxmox API (TCP 8006)
+  - `api.github.com` and `github.com` when setup lists or downloads
+    PerfectImage releases (optional: the setup file includes its own
+    version)
   - `releases.hashicorp.com` and `github.com`, once, to download Packer
     and its Proxmox plugin (or install `packer` yourself and leave the
     Packer version empty in setup; see [packer.md](packer.md))
@@ -24,51 +28,77 @@ server.
 
 ## Windows
 
-1. Copy `perfectimage-<version>-windows-amd64.zip` to the server and
-   extract it. If you downloaded it, first right-click the zip >
-   **Properties** > tick **Unblock** > OK (or run `Unblock-File` on it).
-   Otherwise Windows SmartScreen warns that the unsigned `install.cmd` and
-   `perfectimage.exe` came from the internet; you can also answer that
-   warning with **More info** > **Run anyway**. Compare the zip with
-   `SHA256SUMS` (`Get-FileHash <zip>`) when you got it from a share or a
-   download.
-2. Double-click **`install.cmd`** (or `perfectimage.exe`). Accept the
-   Windows administrator prompt; setup continues in a new window.
-3. Answer the questions, or press Enter to keep each default:
+### One-click setup
 
-   | Question | Default |
+1. Download **`PerfectImage-Setup-<version>.exe`** from the
+   [releases page](https://github.com/mumbles27/PerfectImage/releases) (or
+   copy it to the server) and run it. It is not code-signed, so SmartScreen
+   may warn: click **More info** > **Run anyway**, or first right-click the
+   file > **Properties** > **Unblock**. Check it against `SHA256SUMS`
+   (`Get-FileHash <file>`) if you got it from somewhere else.
+2. Accept the Windows administrator prompt.
+3. The summary window shows the version and the settings. Click
+   **Install**. That's it.
+
+   **Customize...** opens a list of settings to change before installing:
+
+   | Setting | Default |
    |---|---|
-   | Install directory | `C:\Program Files\PerfectImage` |
-   | Data directory (database, logs, keys, builds) | `C:\ProgramData\PerfectImage` |
-   | HTTPS port | `8443` |
-   | Host names and IPs for the HTTPS certificate | this computer's name, FQDN and IPv4 addresses, `localhost` |
-   | Packer version to download | `1.16.3` (`-` to use `packer` from `PATH`) |
-   | Open the port in Windows Firewall | yes |
-   | Tray icon at every sign-in | yes |
+   | Version | the newest: the one included in the setup file, or a newer stable release from GitHub |
+   | Web console port | `8443` |
+   | Certificate names | this computer's name, FQDN and IPv4 addresses, `localhost` |
+   | Program folder | `C:\Program Files\PerfectImage` |
+   | Data folder (database, logs, keys, builds) | `C:\ProgramData\PerfectImage` |
+   | Packer version to download | `1.16.3` (empty: use `packer` from `PATH`) |
+   | Firewall and tray icon | open the port in Windows Firewall; tray icon at every sign-in |
 
-4. Setup then:
-   - copies `perfectimage.exe` and `perfectimage-tray.exe`
-   - creates the data directory, readable only by SYSTEM and
-     Administrators (it holds the database, TLS key and the
-     DPAPI-protected master key)
-   - writes `config.yaml` in the data directory
-   - registers the **PerfectImage** service (automatic, delayed start,
-     restarts on failure) and starts it
-   - adds the firewall rule **PerfectImage HTTPS**
-   - adds **PerfectImage** to Settings > Apps > Installed apps, and a Start
-     menu entry **PerfectImage > PerfectImage console**
-   - starts the tray icon and registers it for every user's sign-in
-   - waits for the console to answer, then prints its address and the
-     one-time admin password
+   **Version** lists the version included in the setup file and the
+   releases published on GitHub (pre-releases are marked). Downloads are
+   checked against the release's `SHA256SUMS` before anything is
+   installed, so setup can install any published version, including one
+   newer than itself.
+4. A progress window shows each step. The last window shows the web
+   console's address and the **one-time admin password**, with **Open
+   console** and **Copy password**. The full log is in
+   `%TEMP%\PerfectImage-setup.log`.
 
-Unattended install (for example from a deployment tool):
+Setup:
+
+- installs `perfectimage.exe` (the service and command line) and
+  `perfectimage-tray.exe` (the tray icon) in the program folder
+- creates the data folder, readable only by SYSTEM and Administrators (it
+  holds the database, TLS key and the DPAPI-protected master key)
+- writes `config.yaml` in the data folder
+- registers the **PerfectImage** service (automatic, delayed start,
+  restarts on failure) and starts it
+- adds the firewall rule **PerfectImage HTTPS**
+- adds **PerfectImage** to Settings > Apps > Installed apps, and a Start
+  menu entry **PerfectImage > PerfectImage console**
+- starts the tray icon and registers it for every user's sign-in
+- waits until the console answers
+
+**Running setup again** shows the installed version and offers
+**Upgrade** (or **Reinstall**): it stops the service, replaces the
+program files, keeps the configuration and data, and starts it again.
+**Customize... > Uninstall PerfectImage...** removes it.
+
+### Unattended and command-line install
+
+The release zip `perfectimage-<version>-windows-amd64.zip` holds the same
+programs with `install.cmd` and `uninstall.cmd`, for scripts and
+deployment tools:
 
 ```powershell
 .\install.cmd --yes --port 8443 --hosts "pi01.corp.example,10.0.0.20"
-# or: .\perfectimage.exe setup --yes --no-tray --packer-version -
+# or: .\perfectimage.exe setup --yes --no-tray --packer-version ""
+# newest release from GitHub instead of the files next to it:
+.\perfectimage.exe setup --yes --release latest
 ```
 
-Run `perfectimage.exe setup --help` for every option.
+Without `--yes`, `install.cmd` asks the same questions in the console.
+`PerfectImage-Setup-<version>.exe` takes the same flags, too. Run
+`perfectimage.exe setup --help` for every option. Unblock the zip before
+extracting it (see above), or SmartScreen warns about each file.
 
 ### The tray icon
 
@@ -92,10 +122,12 @@ restarts itself after an upgrade.
 ## Linux
 
 ```sh
+curl -fLO https://github.com/mumbles27/PerfectImage/releases/download/<version>/perfectimage-<version>-linux-amd64.tar.gz
 tar -xzf perfectimage-<version>-linux-amd64.tar.gz
 cd perfectimage-<version>-linux-amd64
 sudo ./install.sh            # asks a few questions
 sudo ./install.sh --yes      # accepts the defaults
+sudo ./install.sh --yes --release latest   # install the newest GitHub release instead
 ```
 
 Setup:
@@ -162,8 +194,9 @@ the tray, `perfectimage restart`, or `systemctl restart perfectimage`.
 
 ## Upgrading
 
-Extract the new release and run setup again (`install.cmd` or
-`sudo ./install.sh`). Setup detects the existing installation, stops the
+Run the new `PerfectImage-Setup-<version>.exe` (or any setup file and pick
+the version under **Customize...**), or extract the new release and run
+`install.cmd` / `sudo ./install.sh`. Setup detects the existing installation, stops the
 service, replaces the program files, keeps the configuration and data,
 and starts the service again. Database migrations run on start. Take a
 backup first (**Settings > Backup**, or `perfectimage backup`; see
@@ -181,7 +214,8 @@ backup first (**Settings > Backup**, or `perfectimage backup`; see
 ## Uninstalling
 
 - **Windows**: Settings > Apps > Installed apps > PerfectImage >
-  Uninstall, or run `uninstall.cmd` from the release archive.
+  Uninstall (setup windows, no console), setup's **Customize... >
+  Uninstall PerfectImage...**, or `uninstall.cmd` from the release zip.
 - **Linux**: `sudo ./uninstall.sh` from the release archive.
 
 This removes the service, the firewall rule (Windows), the tray icon, the
@@ -198,7 +232,7 @@ perfectimage version
 perfectimage tray [--url URL]      the tray icon (Windows)
 ```
 
-## Building a release
+## Building and publishing a release
 
 From a checkout, with Go installed:
 
@@ -206,9 +240,28 @@ From a checkout, with Go installed:
 go run ./scripts/release -version v1.2.0     # or: make release
 ```
 
-This writes `dist/perfectimage-<version>-windows-amd64.zip`, the Linux
-`amd64` and `arm64` tarballs and `dist/SHA256SUMS`. The Windows zip holds
-`perfectimage.exe` (service and CLI), `perfectimage-tray.exe` (the same
-program built without a console window, for the tray icon), `install.cmd`
-and `uninstall.cmd`. Every archive also holds `config.example.yaml`, this
-guide as `INSTALL.md`, `README.md`, `LICENSE` and `docs/`.
+This writes to `dist/`:
+
+- `PerfectImage-Setup-<version>.exe`: the one-file Windows installer. It
+  carries `perfectimage.exe` and `perfectimage-tray.exe` (compressed) and
+  is built without a console window.
+- `perfectimage-<version>-windows-amd64.zip`: `perfectimage.exe` (service
+  and CLI), `perfectimage-tray.exe` (the same program built without a
+  console window, for the tray icon), `install.cmd` and `uninstall.cmd`.
+- `perfectimage-<version>-linux-amd64.tar.gz` and `-arm64.tar.gz`.
+- `SHA256SUMS`.
+
+Every archive also holds `config.example.yaml`, this guide as `INSTALL.md`,
+`README.md`, `LICENSE` and `docs/`.
+
+**Publishing:** push a tag to GitHub:
+
+```sh
+git tag v1.2.0 && git push origin v1.2.0      # v1.2.0-rc.1 makes a pre-release
+```
+
+The **Release** workflow (`.github/workflows/release.yml`) runs the checks,
+builds the files above and publishes them as a GitHub release. Setup's
+version list and `--release` read the releases of
+`mumbles27/PerfectImage` (`--repo` points them elsewhere); a release must
+carry the platform archive and `SHA256SUMS` to be offered.

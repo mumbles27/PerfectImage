@@ -107,26 +107,31 @@ Useful targets:
 make ci             # gofmt check, go vet (linux+windows), race tests, builds
 make build          # bin/perfectimage
 make build-windows  # dist/perfectimage-windows-amd64.exe
-make release        # release archives + SHA256SUMS in dist/ (go run ./scripts/release)
+make release        # PerfectImage-Setup.exe, archives, SHA256SUMS in dist/ (go run ./scripts/release)
 make run            # serve with config.example.yaml
 ```
 
 ## Installation
 
-Download the release archive for your platform (or build one with
-`go run ./scripts/release`), extract it and run the guided setup:
+Download it from the
+[releases page](https://github.com/mumbles27/PerfectImage/releases):
 
-- **Windows**: double-click `install.cmd` and accept the administrator
-  prompt. PerfectImage is installed as the **PerfectImage** service, with
-  a tray icon that shows its status and opens the console, a Start menu
-  entry and an Installed apps entry for uninstalling.
+- **Windows**: run **`PerfectImage-Setup-<version>.exe`** and click
+  **Install**. PerfectImage is installed as the **PerfectImage** service,
+  with a tray icon that shows its status and opens the console, a Start
+  menu entry and an Installed apps entry for uninstalling. Setup can also
+  install any other published version (**Customize... > Version**) and
+  upgrades an existing installation. For unattended installs, use the zip
+  and `install.cmd --yes`.
 - **Linux**: `sudo ./install.sh`. PerfectImage is installed as a hardened
   systemd unit running as the `perfectimage` user.
 
-Setup asks for the install and data directories, the HTTPS port and the
-certificate names (press Enter for the defaults, or pass `--yes`), opens the
-firewall port, starts the service, and prints the console's address and the
-one-time admin password. Running it again upgrades in place. See
+Setup uses sensible defaults for the install and data directories, the
+HTTPS port and the certificate names (change them under **Customize...**,
+or in the console prompts), opens the firewall port, starts the service,
+and shows the console's address and the one-time admin password. Running it
+again upgrades in place. Pushing a `v*` tag publishes a release through
+GitHub Actions. See
 [docs/install.md](docs/install.md) for unattended installs, upgrades,
 certificates, moving servers and uninstalling.
 
@@ -168,7 +173,8 @@ internal/deploy      VM deploy wizard + job (preflight, clone, customize, apps, 
 internal/packer      build wizard + job (render, OS settings/updates, post-install script, run packer)
 internal/catalog     image/app catalog loader, validator, app/bundle forms and YAML editor
 internal/shares      SMB file shares for app installs (sealed credentials), /settings/shares
-internal/setup       guided install/upgrade/uninstall (perfectimage setup)
+internal/setup       guided install/upgrade/uninstall: console prompts or setup windows, GitHub releases
+cmd/perfectimage-setup  PerfectImage-Setup.exe (one-file Windows installer)
 internal/tray        Windows tray icon (service status, console, start/stop)
 internal/brand       the icon, drawn in code (tray, Start menu, packaging/icon)
 internal/integration wires proxmox -> packer (creds, inventory, seed ISOs) and catalog -> deploy

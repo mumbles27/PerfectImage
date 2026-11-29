@@ -1,4 +1,7 @@
-// Command release builds the PerfectImage release archives into dist/:
+// Command release builds the PerfectImage release files into dist/:
+//
+//	PerfectImage-Setup-<version>.exe
+//	    one-file Windows installer with setup windows (payload: the two exes)
 //
 //	perfectimage-<version>-windows-amd64.zip
 //	    perfectimage.exe        the service and CLI (console)
@@ -68,6 +71,12 @@ func main() {
 			tray := filepath.Join(dir, "perfectimage-tray.exe")
 			goBuild(goos, goarch, *version, exe, "")
 			goBuild(goos, goarch, *version, tray, "-H windowsgui")
+			setupExe := filepath.Join(*out, fmt.Sprintf("PerfectImage-Setup-%s.exe", *version))
+			if err := buildSetup(goarch, *version, setupExe, exe, tray); err != nil {
+				fail(err)
+			}
+			fmt.Println("wrote", setupExe)
+			archives = append(archives, setupExe)
 			files = append(files,
 				file{"perfectimage.exe", exe, 0o755},
 				file{"perfectimage-tray.exe", tray, 0o755},
@@ -123,17 +132,70 @@ func gitDescribe() string {
 }
 
 func goBuild(goos, goarch, version, out, extraLD string) {
+	goBuildPkg(goos, goarch, version, out, extraLD, "./cmd/perfectimage")
+}
+
+func goBuildPkg(goos, goarch, version, out, extraLD, pkg string) {
 	ld := "-s -w -X main.version=" + version
 	if extraLD != "" {
 		ld += " " + extraLD
 	}
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", ld, "-o", out, "./cmd/perfectimage")
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", ld, "-o", out, pkg)
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	fmt.Printf("building %s/%s -> %s\n", goos, goarch, out)
 	if err := cmd.Run(); err != nil {
 		fail(fmt.Errorf("go build %s/%s: %w", goos, goarch, err))
 	}
+}
+
+// setupPayload is where PerfectImage-Setup.exe embeds its binaries from.
+const setupPayload = "cmd/perfectimage-setup/payload"
+
+// buildSetup builds the one-file Windows installer with the two binaries
+// gzip-compressed inside it.
+func buildSetup(goarch, version, out string, binaries ...string) error {
+	var written []string
+	defer func() {
+		for _, p := range written {
+			os.Remove(p)
+		}
+	}()
+	for _, b := range binaries {
+		dst := filepath.Join(setupPayload, filepath.Base(b)+".gz")
+		if err := gzipFile(b, dst); err != nil {
+			return fmt.Errorf("payload %s: %w", b, err)
+		}
+		written = append(written, dst)
+	}
+	goBuildPkg("windows", goarch, version, out, "-H windowsgui", "./cmd/perfectimage-setup")
+	return nil
+}
+
+func gzipFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	zw, err := gzip.NewWriterLevel(out, gzip.BestCompression)
+	if err != nil {
+		out.Close()
+		return err
+	}
+	if _, err := io.Copy(zw, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 func docFiles() []file {

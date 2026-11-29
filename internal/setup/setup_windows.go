@@ -64,16 +64,19 @@ func relaunchElevated(env Env, args []string) (bool, error) {
 		return false, err
 	}
 	params := []string{"setup"}
-	hasPause := false
+	hasPause, gui := false, false
 	for _, a := range args {
 		params = append(params, a)
 		hasPause = hasPause || a == "--pause" || a == "-pause"
+		gui = gui || a == "--gui" || a == "-gui"
 	}
-	if !hasPause {
+	if !hasPause && !gui {
 		params = append(params, "--pause") // the elevated window would close at once otherwise
 	}
 	params = append(params, "--elevated-child")
-	fmt.Fprintln(env.Out, "Setup needs administrator rights; continuing in a new window (accept the Windows prompt).")
+	if !gui {
+		fmt.Fprintln(env.Out, "Setup needs administrator rights; continuing in a new window (accept the Windows prompt).")
+	}
 	verb, _ := windows.UTF16PtrFromString("runas")
 	file, _ := windows.UTF16PtrFromString(exe)
 	cmdline, _ := windows.UTF16PtrFromString(joinArgs(params))
@@ -167,11 +170,18 @@ func installBinaries(s *installer) (string, error) {
 		return "", err
 	}
 	dst := filepath.Join(s.o.InstallDir, exeName)
-	srcDir := filepath.Dir(self)
+	srcDir, main := filepath.Dir(self), self
+	if s.o.SourceDir != "" { // setup.exe's payload or a downloaded release
+		srcDir = s.o.SourceDir
+		main = filepath.Join(srcDir, exeName)
+		if !fileExists(main) {
+			return "", fmt.Errorf("%s not found in %s", exeName, srcDir)
+		}
+	}
 	for _, name := range []string{exeName, trayExeName} {
 		src := filepath.Join(srcDir, name)
 		if name == exeName {
-			src = self
+			src = main
 		}
 		if !fileExists(src) {
 			continue
@@ -299,7 +309,12 @@ func addUninstallEntry(s *installer) error {
 	set("Publisher", "PerfectImage")
 	set("DisplayIcon", filepath.Join(s.o.InstallDir, "perfectimage.ico"))
 	set("InstallLocation", s.o.InstallDir)
-	set("UninstallString", joinArgs([]string{exe, "setup", "--uninstall", "--pause"}))
+	uninstall := []string{exe, "setup", "--uninstall", "--pause"}
+	if tray := filepath.Join(s.o.InstallDir, trayExeName); fileExists(tray) {
+		// The windowless binary: uninstall with setup windows, no console.
+		uninstall = []string{tray, "setup", "--uninstall", "--gui"}
+	}
+	set("UninstallString", joinArgs(uninstall))
 	set("QuietUninstallString", joinArgs([]string{exe, "setup", "--uninstall", "--yes"}))
 	set("HelpLink", "https://github.com/mumbles27/PerfectImage")
 	if err == nil {
@@ -404,7 +419,10 @@ func (s *installer) uninstall(ctx context.Context) error {
 	s.step("removed firewall rule %q", firewallRule)
 	s.o.Tray = false
 	_ = registerTray(s, "")
-	_ = exec.Command("taskkill", "/F", "/IM", trayExeName).Run()
+	// Not this process or its parent: uninstall may itself run from
+	// perfectimage-tray.exe (Installed apps > Uninstall).
+	_ = exec.Command("taskkill", "/F", "/IM", trayExeName,
+		"/FI", fmt.Sprintf("PID ne %d", os.Getpid()), "/FI", fmt.Sprintf("PID ne %d", os.Getppid())).Run()
 	s.step("removed the tray icon")
 	_ = os.RemoveAll(startMenuDir())
 	s.step("removed the Start menu entry")

@@ -73,6 +73,9 @@ func installBinaries(s *installer) (string, error) {
 		return "", err
 	}
 	dst := filepath.Join(s.o.InstallDir, "perfectimage")
+	if s.o.SourceDir != "" { // a downloaded release
+		self = filepath.Join(s.o.SourceDir, "perfectimage")
+	}
 	if samePath(self, dst) {
 		s.step("%s is already in place", dst)
 		return dst, nil
@@ -228,6 +231,10 @@ func fqdn() string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func runGUI(context.Context, Env, Options, bool, []string) error {
+	return errors.New("the setup windows are only available on Windows; run setup without --gui")
 }
 
 // DefaultArgs returns nil: on Linux a bare "perfectimage" prints the usage.

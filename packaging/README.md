@@ -1,6 +1,8 @@
 # packaging
 
-Files that ship in the release archives (`go run ./scripts/release`):
+Files that ship in the release archives (`go run ./scripts/release`). The
+one-file Windows installer `PerfectImage-Setup-<version>.exe` is built from
+`cmd/perfectimage-setup` with both Windows binaries embedded.
 
 | Path | In the archive | Purpose |
 |---|---|---|

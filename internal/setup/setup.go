@@ -54,6 +54,16 @@ type Options struct {
 	Yes       bool
 	Pause     bool
 	Uninstall bool
+	// GUI runs setup with windows instead of console prompts (Windows).
+	GUI bool
+	// SourceDir holds perfectimage.exe and perfectimage-tray.exe to install;
+	// default: the directory of the running binary.
+	SourceDir string
+	// Release, when set ("latest" or a tag), downloads that release from
+	// GitHub and installs it instead of the local binaries.
+	Release string
+	// Repo is the GitHub repository releases come from (owner/name).
+	Repo string
 
 	// child is set in the elevated copy that a non-elevated setup started;
 	// the parent starts the tray icon as the signed-in user.
@@ -83,6 +93,10 @@ func Run(ctx context.Context, env Env, args []string) error {
 	fs.BoolVar(&o.Yes, "yes", false, "accept the defaults and flags without asking")
 	fs.BoolVar(&o.Pause, "pause", false, "wait for Enter before exiting (used when started by a double-click)")
 	fs.BoolVar(&o.child, "elevated-child", false, "internal: set by a non-elevated setup that relaunched itself")
+	fs.BoolVar(&o.GUI, "gui", false, "show setup windows instead of console prompts (Windows)")
+	fs.StringVar(&o.SourceDir, "source", "", "directory with the binaries to install (default: this binary's directory)")
+	fs.StringVar(&o.Release, "release", "", `download and install a GitHub release: "latest" or a tag such as v1.2.0`)
+	fs.StringVar(&o.Repo, "repo", DefaultRepo, "GitHub repository (owner/name) for --release and the setup window's version list")
 	fs.BoolVar(&o.Uninstall, "uninstall", false, "remove the service, firewall rule, tray icon and program files (the data directory is kept)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -97,6 +111,9 @@ func Run(ctx context.Context, env Env, args []string) error {
 	explicitConfig := o.ConfigPath != ""
 	if !explicitConfig {
 		o.ConfigPath = defaultConfigPath(o.DataDir)
+	}
+	if o.GUI {
+		return runGUI(ctx, env, o, explicitConfig, args)
 	}
 
 	in := bufio.NewReader(env.In)
@@ -121,6 +138,15 @@ func Run(ctx context.Context, env Env, args []string) error {
 	defer pause()
 
 	s := &installer{env: env, o: o, in: in}
+	if o.Release != "" && !o.Uninstall {
+		dir, cleanup, err := s.fetchRelease(ctx, o.Release)
+		if err != nil {
+			fmt.Fprintf(env.Out, "\nSetup failed: %v\n", err)
+			return err
+		}
+		defer cleanup()
+		s.o.SourceDir = dir
+	}
 	run := s.run
 	if o.Uninstall {
 		run = func(ctx context.Context, _ bool) error { return s.uninstall(ctx) }
@@ -132,10 +158,19 @@ func Run(ctx context.Context, env Env, args []string) error {
 	return nil
 }
 
+// Elevated reports whether the process runs with administrator rights
+// (Windows) or as root.
+func Elevated() bool { return elevated() }
+
 type installer struct {
 	env Env
 	o   Options
 	in  *bufio.Reader
+
+	// Results of a successful install, for the setup windows.
+	upgraded             bool
+	url                  string
+	adminUser, adminPass string
 }
 
 func (s *installer) printf(format string, a ...any) { fmt.Fprintf(s.env.Out, format, a...) }
@@ -239,13 +274,16 @@ func (s *installer) run(ctx context.Context, explicitConfig bool) error {
 		startTray(s)
 	}
 
+	s.upgraded = upgrade
+	s.url = fmt.Sprintf("https://%s:%d/", firstOr(o.Hosts, "localhost"), o.Port)
 	s.printf("\nPerfectImage is installed and running.\n\n")
-	s.printf("  Open: https://%s:%d/\n", firstOr(o.Hosts, "localhost"), o.Port)
+	s.printf("  Open: %s\n", s.url)
 	s.printf("        (the certificate is self-signed: accept it in the browser, or set\n")
 	s.printf("         server.tls.cert_file/key_file in %s)\n", o.ConfigPath)
 	pw := filepath.Join(o.DataDir, "secrets", "initial-admin-password.txt")
 	if b, err := os.ReadFile(pw); err == nil {
 		if user, pass := parseBootstrap(string(b)); pass != "" {
+			s.adminUser, s.adminPass = user, pass
 			s.printf("\n  First sign-in: user %s, one-time password %s\n", user, pass)
 			s.printf("  You must change it at first sign-in; %s\n  is deleted then.\n", pw)
 		}

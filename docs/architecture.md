@@ -173,7 +173,15 @@ logs/perfectimage.log[.N]        rotated JSON logs
 ## Installer, tray and packaging
 
 - `internal/setup` is `perfectimage setup`: a guided install, upgrade or
-  uninstall. On Windows it relaunches itself elevated (UAC), copies the
+  uninstall, with console prompts or, with `--gui`, setup windows
+  (`ncruces/zenity`: native Win32 dialogs). It can install a GitHub release
+  (`--release`, or the version list in the windows): it lists the
+  repository's releases, downloads the platform archive, checks it against
+  the release's `SHA256SUMS` and extracts only the known binary names.
+  `cmd/perfectimage-setup` is `PerfectImage-Setup.exe`, a windowless build
+  that embeds `perfectimage.exe` and `perfectimage-tray.exe` (gzip) and
+  runs setup with windows. `.github/workflows/release.yml` publishes a
+  release for every `v*` tag. On Windows it relaunches itself elevated (UAC), copies the
   binaries to Program Files, writes the config, registers the service
   through kardianos/service, opens the firewall, adds the tray icon to the
   `HKLM\...\Run` key, a Start menu entry and an Installed apps entry. On

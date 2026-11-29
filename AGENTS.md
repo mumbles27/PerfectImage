@@ -47,7 +47,7 @@
 | `internal/auth`, `internal/rbac` | auth agent | Keep the `Principal`, `Authenticator`, `Authorizer` and `AdminResetter` signatures stable. Add permissions in `rbac/permissions.go`. |
 | `internal/proxmox`, `internal/deploy` | proxmox agent | |
 | `internal/packer`, `internal/catalog`, `internal/shares`, `catalog/` | packer agent | `internal/shares` feeds the catalog through `catalog.SetShareResolver`. |
-| `internal/setup`, `internal/tray`, `internal/brand`, `packaging/`, `scripts/` | foundation | Installer, tray icon, icon and release tooling. Keep `internal/setup/perfectimage.service` identical to `packaging/perfectimage.service`. |
+| `internal/setup`, `internal/tray`, `internal/brand`, `cmd/perfectimage-setup`, `packaging/`, `scripts/`, `.github/workflows/release.yml` | foundation | Installer, tray icon, icon and release tooling. Keep `internal/setup/perfectimage.service` identical to `packaging/perfectimage.service`. |
 | `internal/audit`, `internal/siem`, `internal/backup` | ops agent | Keep the `audit.Event` and `audit.Recorder` shapes stable. Install the real recorder with `Deps.Audit.Set`. |
 
 ## How a domain package plugs in
