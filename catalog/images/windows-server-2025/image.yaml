@@ -27,3 +27,12 @@ editions:
   - Windows Server 2025 SERVERDATACENTER
   - Windows Server 2025 SERVERSTANDARDCORE
   - Windows Server 2025 SERVERDATACENTERCORE
+seed:
+  label: PIUNATTEND
+  files:
+    - name: autounattend.xml
+      template: seed/autounattend.xml.tmpl
+    - name: virtio.ps1
+      file: scripts/virtio.ps1
+    - name: winrm.ps1
+      file: scripts/winrm.ps1

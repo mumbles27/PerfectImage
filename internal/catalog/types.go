@@ -93,9 +93,14 @@ type SeedFile struct {
 	// Name is the file name on the ISO.
 	Name string `yaml:"name" json:"name"`
 	// Template is a Go text/template in the image directory rendered with
-	// .Username and .Password (the temporary build credentials) and the
-	// "json" function. Empty means an empty file.
+	// .Username and .Password (the temporary build credentials),
+	// .WindowsEdition (the edition chosen in the wizard, "" for the image
+	// default) and the "json" and "xml" functions.
 	Template string `yaml:"template,omitempty" json:"template,omitempty"`
+	// File is copied verbatim from the image directory (scripts the
+	// installer runs from the seed CD). Template and File are exclusive;
+	// with neither, the file is empty.
+	File string `yaml:"file,omitempty" json:"file,omitempty"`
 }
 
 // ISO describes the install media. Either URL+Checksum (downloaded by
@@ -182,6 +187,9 @@ type Method struct {
 	MSI        *Installer `yaml:"msi,omitempty" json:"msi,omitempty"`
 	EXE        *Installer `yaml:"exe,omitempty" json:"exe,omitempty"`
 	PowerShell *Script    `yaml:"powershell,omitempty" json:"powershell,omitempty"`
+	// SMB installs a file from a file share (Settings > File shares) on
+	// either OS family.
+	SMB *SMB `yaml:"smb,omitempty" json:"smb,omitempty"`
 	// Linux methods.
 	Apt     *Package `yaml:"apt,omitempty" json:"apt,omitempty"`
 	Dnf     *Package `yaml:"dnf,omitempty" json:"dnf,omitempty"`
@@ -223,6 +231,7 @@ func (m Method) kinds() []string {
 	add(m.MSI != nil, "msi")
 	add(m.EXE != nil, "exe")
 	add(m.PowerShell != nil, "powershell")
+	add(m.SMB != nil, "smb")
 	add(m.Apt != nil, "apt")
 	add(m.Dnf != nil, "dnf")
 	add(m.Snap != nil, "snap")
@@ -234,8 +243,8 @@ func (m Method) kinds() []string {
 
 // WindowsKinds and LinuxKinds list the method types valid per OS family.
 var (
-	WindowsKinds = []string{"winget", "choco", "msi", "exe", "powershell"}
-	LinuxKinds   = []string{"apt", "dnf", "snap", "flatpak", "tarball", "shell"}
+	WindowsKinds = []string{"winget", "choco", "smb", "msi", "exe", "powershell"}
+	LinuxKinds   = []string{"apt", "dnf", "smb", "snap", "flatpak", "tarball", "shell"}
 )
 
 // AppliesTo reports whether the method can be used on os/distro. An empty
@@ -257,6 +266,13 @@ func (m Method) AppliesTo(os OSFamily, distro string) bool {
 			return distro == DistroDebian
 		case "dnf":
 			return distro == DistroRHEL
+		case "smb":
+			switch m.SMB.Type {
+			case SMBDeb:
+				return distro == DistroDebian
+			case SMBRpm:
+				return distro == DistroRHEL
+			}
 		}
 		return len(m.Distros) == 0 || slices.Contains(m.Distros, distro)
 	}
@@ -284,6 +300,42 @@ type Installer struct {
 	SHA256 string `yaml:"sha256" json:"sha256"`
 	// Args are the silent-install arguments. MSI defaults to "/qn /norestart".
 	Args string `yaml:"args,omitempty" json:"args,omitempty"`
+}
+
+// SMB file types: what the installer does with the copied file.
+const (
+	SMBMsi = "msi" // Windows: msiexec /i <file> <args> (default /qn /norestart)
+	SMBExe = "exe" // Windows: <file> <args>
+	SMBPs1 = "ps1" // Windows: powershell -File <file> <args>
+	SMBDeb = "deb" // Debian/Ubuntu: apt-get install ./<file>
+	SMBRpm = "rpm" // RHEL family: dnf install ./<file>
+	SMBSh  = "sh"  // Linux: bash <file> <args>
+)
+
+// SMBTypes lists the file types per OS family.
+var SMBTypes = map[OSFamily][]string{
+	Windows: {SMBMsi, SMBExe, SMBPs1},
+	Linux:   {SMBDeb, SMBRpm, SMBSh},
+}
+
+// SMB copies an installer from a file share into the guest, checks its
+// SHA-256 when given, and runs it. The share (UNC path and credentials) is
+// defined once in Settings > File shares; the catalog only names it, so no
+// credentials are stored in catalog files.
+type SMB struct {
+	// Share is the name of a file share in Settings > File shares.
+	Share string `yaml:"share" json:"share"`
+	// Path is the file's path inside the share, with forward slashes
+	// (e.g. "7zip/7z2408-x64.msi").
+	Path string `yaml:"path" json:"path"`
+	// Type is msi, exe or ps1 (Windows), or deb, rpm or sh (Linux).
+	Type string `yaml:"type" json:"type"`
+	// Args are passed to the installer. MSI defaults to "/qn /norestart".
+	Args string `yaml:"args,omitempty" json:"args,omitempty"`
+	// SHA256, when set, must match the copied file.
+	SHA256 string `yaml:"sha256,omitempty" json:"sha256,omitempty"`
+
+	access *ShareAccess // set by Step from the share resolver
 }
 
 // Script is an inline script (PowerShell on Windows, bash on Linux).
@@ -364,6 +416,13 @@ type InstallStep struct {
 	// user's full token instead of over the WinRM logon (needed by APIs
 	// that refuse network logons, such as Windows Update).
 	Elevated bool `json:"elevated,omitempty"`
+	// ValidExitCodes, when set, replaces the default "0 only" for a Windows
+	// step (Packer's valid_exit_codes).
+	ValidExitCodes []int `json:"valid_exit_codes,omitempty"`
+	// Env holds secrets the script reads from environment variables (file
+	// share credentials). Runners must pass them to the guest without
+	// writing them into script files or logs. Never serialized.
+	Env map[string]string `json:"-"`
 }
 
 // Shells.

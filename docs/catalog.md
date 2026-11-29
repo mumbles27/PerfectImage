@@ -17,9 +17,8 @@ Every layer has the same layout:
 ```
 images/<id>/image.yaml      image metadata
 images/<id>/*.pkr.hcl       Packer template (see docs/packer.md)
-images/<id>/seed/ ...       seed ISO templates (Ubuntu, Rocky)
+images/<id>/seed/ ...       seed ISO templates (Ubuntu, Rocky, Windows)
 images/<id>/http/ ...       unattended-install files served over HTTP (Debian)
-images/<id>/answer/ ...     autounattend template (Windows)
 images/<id>/scripts/ ...    provisioning scripts
 apps/<id>.yaml              one app per file
 bundles/<id>.yaml           one bundle per file
@@ -104,8 +103,8 @@ an image is to copy the starter image closest to what you need:
 | `ubuntu-24.04` | official ISO URL + SHA256SUMS | autoinstall on a `cidata` seed ISO (`seed/user-data.tmpl`) |
 | `debian-13` | official netinst URL + SHA256SUMS | preseed over HTTP (`http/preseed.pkrtpl`) |
 | `rocky-9` | official boot ISO URL + CHECKSUM | kickstart on an `OEMDRV` seed ISO (`seed/ks.cfg.tmpl`) |
-| `windows-server-2022`, `windows-server-2025` | user-supplied `iso_file` | `answer/autounattend.pkrtpl.xml` |
-| `windows-11` (UEFI + TPM) | user-supplied `iso_file` | `answer/autounattend.pkrtpl.xml` |
+| `windows-server-2022`, `windows-server-2025` | user-supplied `iso_file` | `autounattend.xml` on a `PIUNATTEND` seed ISO (`seed/autounattend.xml.tmpl`) |
+| `windows-11` (UEFI + TPM) | user-supplied `iso_file` | `autounattend.xml` on a `PIUNATTEND` seed ISO (`seed/autounattend.xml.tmpl`) |
 
 When a point release changes an ISO file name, update both `iso.url` in
 `image.yaml` and the `iso_url` default in `image.pkr.hcl`. A build always
@@ -127,12 +126,22 @@ seed:
     - name: user-data
       template: seed/user-data.tmpl
     - name: meta-data          # no template: empty file
+    - name: winrm.ps1          # copied verbatim from the image directory
+      file: scripts/winrm.ps1
 ```
 
-Templates are Go `text/template` files rendered with `.Username` and
-`.Password` (the temporary build user) and a `json` function. The image's
-`image.pkr.hcl` must declare `variable "seed_iso_file"` and attach it with an
-`additional_iso_files` block.
+Templates are Go `text/template` files rendered with:
+
+- `.Username` and `.Password`: the temporary build user
+- `.WindowsEdition`: the edition chosen in the build wizard, or "" for the
+  template's default
+- the functions `json` (for YAML/JSON values) and `xml` (escapes text for
+  XML answer files)
+
+`file:` entries are copied byte for byte, which suits scripts the installer
+runs from the CD (the Windows images ship `virtio.ps1` and `winrm.ps1` this
+way). The image's `image.pkr.hcl` must declare `variable "seed_iso_file"` and
+attach it with an `additional_iso_files` block.
 
 Why: with HTTP the build VM must reach Packer's HTTP server on the
 PerfectImage host, which host firewalls (ufw, Windows Firewall) block by
@@ -163,6 +172,13 @@ install:
       verify: 'if (Test-Path "$env:ProgramFiles\Git\cmd\git.exe") { exit 0 } else { exit 1 }'
     - choco: {package: git}            # optional: version; Chocolatey is bootstrapped if missing
       verify: '...'
+    - smb:                             # an installer on a file share (Settings > File shares)
+        share: software                # the share's name, not its path or credentials
+        path: git/Git-2.47.0-64-bit.exe   # inside the share, forward slashes
+        type: exe                      # windows: msi | exe | ps1
+        args: /VERYSILENT /NORESTART   # optional; msi defaults to /qn /norestart
+        sha256: <64 hex>               # optional for shares
+      verify: '...'
     - msi:                             # or exe:
         url: https://example.com/app.msi
         sha256: <64 hex>
@@ -186,6 +202,11 @@ install:
         packages: [git]
         repo: {name: vendor, url: "https://packages.example.com/rpm/$releasever/$basearch", key_url: https://packages.example.com/key.asc}
       verify: command -v git
+    - smb:                             # a package or script on a file share
+        share: software
+        path: agents/corp-agent_1.2_amd64.deb
+        type: deb                      # linux: deb (Debian family) | rpm (RHEL family) | sh
+      verify: command -v corp-agent
     - snap: {name: code, classic: true, channel: stable}
       verify: snap list code
     - flatpak: {id: org.example.App}   # remote defaults to flathub
@@ -223,6 +244,49 @@ Rules and tips:
 - `msi`, `exe` and `tarball` downloads are checked against `sha256`.
   Use versioned URLs: a "latest" URL breaks as soon as the vendor publishes
   a new release.
+- `smb` `deb` methods only apply to `debian`-family images and `rpm` ones
+  to `rhel`-family images; `sh` can be restricted with `distros`.
+
+### Installing from a file share (SMB)
+
+For licensed or in-house software that is not in a public repository, put
+the installer on an SMB share and use an `smb` method:
+
+1. Add the share in **Settings > File shares** (`catalog.manage`): a name
+   (`software`), the UNC path (`\\fileserver\software`, or a folder in it)
+   and, optionally, an account (`user`, `DOMAIN\user` or `user@domain`)
+   with read access. The password is sealed in the database like Proxmox
+   tokens.
+2. In the app, add a **File share (SMB)** method that names the share, the
+   file's path in it and its type.
+
+What happens on the VM (build or deploy):
+
+- **Windows** maps the share as a temporary PowerShell drive (with the
+  account, or as the VM itself when the share has no account: the
+  computer account on a domain-joined VM), copies the file to `%TEMP%`,
+  checks `sha256` when given, then runs it: `msiexec /i` for `msi`, the
+  file with `args` for `exe`, `powershell -File` for `ps1`. The drive is
+  removed and the copy deleted afterwards.
+- **Linux** installs `cifs-utils` if needed, mounts the share read-only
+  (guest access when there is no account), copies the file, unmounts, and
+  installs it with `apt-get` (`deb`), `dnf` (`rpm`) or runs it with `bash`
+  (`sh`, with `args`).
+
+The VM, not the PerfectImage server, connects to the share, so the share
+must be reachable from the build and deploy networks (TCP 445). Windows
+Server 2025 and Windows 11 24H2 refuse guest (anonymous) SMB access by
+default: give such shares an account.
+
+Credentials never appear in the catalog, the generated scripts, the
+Packer work directory or the logs. Builds pass them to Packer as
+`PKR_VAR_pi_share_<name>_user/password` sensitive variables, which reach
+the guest as the environment variables `PI_SHARE_<NAME>_USER` and
+`PI_SHARE_<NAME>_PASSWORD`. Deployments send them on the guest agent's
+stdin. Use a dedicated, read-only account.
+
+A share used by an app cannot be deleted. Renaming is not possible either;
+add a new share and change the apps instead.
 
 ## Bundles
 
@@ -243,9 +307,25 @@ wizard only offers a bundle's apps that support that image's OS.
 At `/catalog`, anyone with `catalog.view` can browse and search images,
 apps and bundles. Users with `catalog.manage` can also:
 
-- **create**, **edit** or **clone** an app or bundle as YAML. Editing a
-  built-in item creates an override file.
-- **validate** a definition without saving it.
+- **create**, **edit** or **clone** an app with the **app form**
+  (`/catalog/apps/new`). It has the app's name, ID, category, description,
+  homepage, dependencies and restart flag, and up to four install methods
+  per OS, tried in order. Each method's **Source** is one of:
+  - **Package repository**: winget or Chocolatey (Windows); apt, dnf, snap
+    or flatpak (Linux), with an optional vendor repository for apt/dnf.
+  - **File share (SMB)**: a share from Settings > File shares, the file's
+    path and its type.
+  - **Download**: an MSI, EXE or archive URL with its SHA-256.
+  - **Script**: PowerShell or Bash.
+
+  Each method needs a check that exits 0 when the app is installed.
+  **Check** validates the definition and shows the generated YAML without
+  saving. Apps with more than four methods per OS open in the YAML editor.
+- **create**, **edit** or **clone** a bundle with the **bundle form**: a
+  name, ID, description and a list of apps to tick.
+- edit either as **YAML** instead (**Edit YAML** on the item's page, or
+  **Write YAML instead** on a new one). Both editors save through the same
+  validator. Editing a built-in item creates an override file.
 - **delete an override**, so the built-in definition applies again.
 
 Saves go to the **last** directory in `catalog.dirs`. A definition must pass
@@ -257,13 +337,21 @@ records an audit event:
 - `catalog.bundle.create`, `catalog.bundle.update`, `catalog.bundle.clone`
 - `catalog.app.delete`, `catalog.bundle.delete`
 - `catalog.reload`
+- `shares.share.create`, `shares.share.update`, `shares.share.delete`
+  (File shares; the password is never recorded)
 
 ## Using the catalog from Go
 
 ```go
 steps, err := catalog.Resolve(catalog.Linux, catalog.DistroDebian, []string{"developer-base", "jq"})
-// []catalog.InstallStep{AppID, Name, Shell ("bash"|"powershell"), Script, VerifyScript, RebootRequired}
+// []catalog.InstallStep{AppID, Name, Shell ("bash"|"powershell"), Script, VerifyScript, RebootRequired, Env}
 ```
+
+`Env` holds secrets the script reads from environment variables (file share
+credentials). It is never serialized; runners must pass it to the guest
+without writing it into files or logs. `smb` methods are resolved through
+`catalog.SetShareResolver`, which the shares plugin installs; resolving an
+app whose share is missing fails with `ErrUnknownShare`.
 
 `Resolve` expands bundle ids and adds dependencies, which come first in the
 result. It returns an error wrapping `ErrUnknownApp`, `ErrCycle` or

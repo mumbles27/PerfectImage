@@ -54,12 +54,22 @@ func (m *module) Routes(rt *web.Router) {
 	rt.HandleFunc("GET /catalog/apps/{id}", rbac.CatalogView, m.app)
 	rt.HandleFunc("GET /catalog/bundles/{id}", rbac.CatalogView, m.bundle)
 
-	rt.HandleFunc("GET /catalog/apps/new", rbac.CatalogManage, m.editor(KindApp, ModeCreate))
-	rt.HandleFunc("GET /catalog/apps/{id}/edit", rbac.CatalogManage, m.editor(KindApp, ModeEdit))
-	rt.HandleFunc("GET /catalog/apps/{id}/clone", rbac.CatalogManage, m.editor(KindApp, ModeClone))
-	rt.HandleFunc("GET /catalog/bundles/new", rbac.CatalogManage, m.editor(KindBundle, ModeCreate))
-	rt.HandleFunc("GET /catalog/bundles/{id}/edit", rbac.CatalogManage, m.editor(KindBundle, ModeEdit))
-	rt.HandleFunc("GET /catalog/bundles/{id}/clone", rbac.CatalogManage, m.editor(KindBundle, ModeClone))
+	// Forms (the default editors).
+	rt.HandleFunc("GET /catalog/apps/new", rbac.CatalogManage, m.appForm(ModeCreate))
+	rt.HandleFunc("GET /catalog/apps/{id}/edit", rbac.CatalogManage, m.appForm(ModeEdit))
+	rt.HandleFunc("GET /catalog/apps/{id}/clone", rbac.CatalogManage, m.appForm(ModeClone))
+	rt.HandleFunc("POST /catalog/apps/form", rbac.CatalogManage, m.saveAppForm)
+	rt.HandleFunc("GET /catalog/bundles/new", rbac.CatalogManage, m.bundleForm(ModeCreate))
+	rt.HandleFunc("GET /catalog/bundles/{id}/edit", rbac.CatalogManage, m.bundleForm(ModeEdit))
+	rt.HandleFunc("GET /catalog/bundles/{id}/clone", rbac.CatalogManage, m.bundleForm(ModeClone))
+	rt.HandleFunc("POST /catalog/bundles/form", rbac.CatalogManage, m.saveBundleForm)
+	// YAML editors (advanced).
+	rt.HandleFunc("GET /catalog/apps/new/yaml", rbac.CatalogManage, m.editor(KindApp, ModeCreate))
+	rt.HandleFunc("GET /catalog/apps/{id}/yaml", rbac.CatalogManage, m.editor(KindApp, ModeEdit))
+	rt.HandleFunc("GET /catalog/apps/{id}/clone/yaml", rbac.CatalogManage, m.editor(KindApp, ModeClone))
+	rt.HandleFunc("GET /catalog/bundles/new/yaml", rbac.CatalogManage, m.editor(KindBundle, ModeCreate))
+	rt.HandleFunc("GET /catalog/bundles/{id}/yaml", rbac.CatalogManage, m.editor(KindBundle, ModeEdit))
+	rt.HandleFunc("GET /catalog/bundles/{id}/clone/yaml", rbac.CatalogManage, m.editor(KindBundle, ModeClone))
 	rt.HandleFunc("POST /catalog/apps", rbac.CatalogManage, m.save(KindApp))
 	rt.HandleFunc("POST /catalog/bundles", rbac.CatalogManage, m.save(KindBundle))
 	rt.HandleFunc("POST /catalog/apps/{id}/revert", rbac.CatalogManage, m.revert(KindApp))
@@ -233,6 +243,12 @@ install:
     - winget:
         id: Vendor.MyApp
       verify: 'if (Test-Path "$env:ProgramFiles\MyApp\myapp.exe") { exit 0 } else { exit 1 }'
+    # Fallback from a file share (Settings > File shares):
+    # - smb:
+    #     share: software
+    #     path: myapp/MyApp-1.0-x64.msi
+    #     type: msi            # msi | exe | ps1
+    #   verify: 'if (Test-Path "$env:ProgramFiles\MyApp\myapp.exe") { exit 0 } else { exit 1 }'
   linux:
     - apt:
         packages: [my-app]

@@ -181,12 +181,12 @@ func TestResolve(t *testing.T) {
 
 func TestScriptsQuoteValues(t *testing.T) {
 	a := &App{ID: "q", Name: "Q", Install: Install{Linux: []Method{{Shell: &Script{Script: "echo 'it''s'"}, Verify: "test -e '/x y'"}}}}
-	s := Step(a, Linux, DistroDebian)
+	s, _ := Step(a, Linux, DistroDebian)
 	if !strings.Contains(s.Script, `'test -e '\''/x y'\'''`) {
 		t.Fatalf("verify not shell-quoted:\n%s", s.Script)
 	}
 	w := &App{ID: "w", Name: "W", Install: Install{Windows: []Method{{Choco: &Choco{Package: "o'brien"}, Verify: "exit 0"}}}}
-	ps := Step(w, Windows, "")
+	ps, _ := Step(w, Windows, "")
 	if !strings.Contains(ps.Script, "install 'o''brien'") {
 		t.Fatalf("choco package not quoted:\n%s", ps.Script)
 	}

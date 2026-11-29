@@ -343,7 +343,11 @@ func (d *deployment) run(ctx context.Context) (*Result, error) {
 	// 7. Apps.
 	for i, s := range steps {
 		d.step(7, "Installing %s (%d/%d, %s)", s.Name, i+1, len(steps), s.Shell)
-		code, err := d.runScript(ctx, s.Shell, s.Script, "")
+		script, stdin, err := withEnv(s.Shell, s.Script, s.Env)
+		if err != nil {
+			return nil, fmt.Errorf("install %s: %w", s.Name, err)
+		}
+		code, err := d.runScript(ctx, s.Shell, script, stdin)
 		if err != nil {
 			return nil, fmt.Errorf("install %s: %w", s.Name, err)
 		}

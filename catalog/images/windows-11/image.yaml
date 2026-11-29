@@ -22,3 +22,12 @@ default_apps:
 tags:
   - windows
   - desktop
+seed:
+  label: PIUNATTEND
+  files:
+    - name: autounattend.xml
+      template: seed/autounattend.xml.tmpl
+    - name: virtio.ps1
+      file: scripts/virtio.ps1
+    - name: winrm.ps1
+      file: scripts/winrm.ps1

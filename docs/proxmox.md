@@ -396,7 +396,10 @@ cmd.Env = append(os.Environ(), creds.PackerEnv()...) // PROXMOX_URL, PROXMOX_USE
 ### `deploy.AppResolver` (for the catalog)
 
 ```go
-type InstallStep struct{ Name, Shell /* bash|powershell */, Script, VerifyScript string }
+type InstallStep struct {
+	Name, Shell /* bash|powershell */, Script, VerifyScript string
+	Env map[string]string // secrets (file share credentials); never serialized
+}
 
 type AppResolver interface {
 	Resolve(ctx context.Context, os string /* linux|windows */, appIDs []string) ([]InstallStep, error)
@@ -412,3 +415,8 @@ deploy.SetAppResolver(catalogResolver) // from the catalog plugin's Init
 
 Until a resolver is installed, the stub knows no apps and the wizard shows
 "No apps are available".
+
+A step's `Env` reaches the guest on the agent's stdin: the runner prepends
+a prologue that reads each value into an environment variable
+(`$env:NAME = [Console]::In.ReadLine()` or `read -r NAME; export NAME`), so
+the values are never in the script file, the command line or the job log.

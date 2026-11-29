@@ -23,8 +23,12 @@ ships as a single Go binary that runs as a **Windows service** or a
 - OS settings: time zone, locale, keyboard, and an option to install all OS
   updates (apt/dnf, or Windows Update with restarts). On Windows the
   settings are carried through Sysprep to every clone.
-- 30+ catalog apps and bundles (winget, Chocolatey, MSI/EXE, apt, dnf,
-  snap, flatpak, tarballs), each with a verify check.
+- 30+ catalog apps and bundles, each with a verify check. Apps install
+  from a **package repository** (winget, Chocolatey, apt, dnf, snap,
+  flatpak), from a **file share (SMB)** for licensed or in-house
+  installers, from a download (MSI, EXE, tarball) or from a script.
+- An **app form** to create and edit apps and bundles without writing YAML
+  (YAML editing stays available).
 - An optional Bash or PowerShell **post-install script**, with an optional
   restart afterwards.
 - Unattended installs, using seed ISOs or answer CDs, so the build VM
@@ -54,12 +58,20 @@ ships as a single Go binary that runs as a **Windows service** or a
 - API tokens are sealed at rest. TLS can use a pinned CA or a pinned
   certificate fingerprint; insecure mode is for labs only.
 
+**File shares** (Settings > File shares)
+
+- SMB shares that apps install from, with an optional read-only account.
+  Passwords are sealed at rest and reach build and deploy VMs only as
+  environment variables, never in catalog files, scripts or logs.
+
 **Platform**
 
 - Local users with TOTP MFA, OIDC and LDAP sign-in, API tokens, and
   built-in and custom roles.
 - A hash-chained audit log, SIEM forwarding (syslog/CEF, HTTP, Splunk HEC)
   and encrypted scheduled backups.
+- A guided installer (`install.cmd` / `install.sh`) for a Windows service
+  with a tray icon, or a hardened systemd unit.
 - A single static binary with pure-Go SQLite, HTTPS by default, a strict
   CSP, CSRF tokens, and AES-256-GCM secrets protected by DPAPI or a key
   file.
@@ -95,47 +107,37 @@ Useful targets:
 make ci             # gofmt check, go vet (linux+windows), race tests, builds
 make build          # bin/perfectimage
 make build-windows  # dist/perfectimage-windows-amd64.exe
+make release        # release archives + SHA256SUMS in dist/ (go run ./scripts/release)
 make run            # serve with config.example.yaml
 ```
 
 ## Installation
 
-### Linux (systemd)
+Download the release archive for your platform (or build one with
+`go run ./scripts/release`), extract it and run the guided setup:
 
-```sh
-sudo useradd --system --home-dir /var/lib/perfectimage --shell /usr/sbin/nologin perfectimage
-sudo install -m 0755 dist/perfectimage-linux-amd64 /usr/local/bin/perfectimage
-sudo install -d -m 0750 -g perfectimage /etc/perfectimage
-sudo install -m 0640 -g perfectimage config.example.yaml /etc/perfectimage/config.yaml
-sudoedit /etc/perfectimage/config.yaml   # data_dir: /var/lib/perfectimage, server.listen: ":8443"
-sudo install -m 0644 packaging/perfectimage.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now perfectimage
-```
+- **Windows**: double-click `install.cmd` and accept the administrator
+  prompt. PerfectImage is installed as the **PerfectImage** service, with
+  a tray icon that shows its status and opens the console, a Start menu
+  entry and an Installed apps entry for uninstalling.
+- **Linux**: `sudo ./install.sh`. PerfectImage is installed as a hardened
+  systemd unit running as the `perfectimage` user.
 
-### Windows (service)
-
-Run this from an elevated PowerShell:
-
-```powershell
-.\scripts\install-windows.ps1 -Binary .\dist\perfectimage-windows-amd64.exe -Port 8443
-```
-
-The script does the following:
-
-- Installs the binary to `C:\Program Files\PerfectImage`.
-- Creates `%ProgramData%\PerfectImage`, restricted to SYSTEM and
-  Administrators, and seeds `config.yaml` there.
-- Registers and starts the `PerfectImage` service.
-- Opens the firewall port.
-
-To remove the service, run it with `-Uninstall`.
+Setup asks for the install and data directories, the HTTPS port and the
+certificate names (press Enter for the defaults, or pass `--yes`), opens the
+firewall port, starts the service, and prints the console's address and the
+one-time admin password. Running it again upgrades in place. See
+[docs/install.md](docs/install.md) for unattended installs, upgrades,
+certificates, moving servers and uninstalling.
 
 ## CLI
 
 ```
+perfectimage setup      [--uninstall]     guided install, upgrade or uninstall (docs/install.md)
 perfectimage serve      [--config path]   run (foreground, or under SCM/systemd)
-perfectimage install    [--config path]   register the service
-perfectimage uninstall | start | stop | status
+perfectimage install    [--config path]   register the service only (setup does this)
+perfectimage uninstall | start | stop | restart | status
+perfectimage tray       [--url URL]       tray icon with service status (Windows)
 perfectimage version
 perfectimage backup | restore             encrypted backup / restore (docs/backup.md)
 perfectimage catalog validate             check catalog images, apps and bundles
@@ -164,11 +166,17 @@ internal/audit       Event, Recorder, hash-chained audit log + /audit UI
 internal/proxmox     Proxmox VE client, cluster registry, TLS relay, /settings/proxmox
 internal/deploy      VM deploy wizard + job (preflight, clone, customize, apps, post-deploy script, verification, test runs)
 internal/packer      build wizard + job (render, OS settings/updates, post-install script, run packer)
-internal/catalog     image/app catalog loader, validator, editor
+internal/catalog     image/app catalog loader, validator, app/bundle forms and YAML editor
+internal/shares      SMB file shares for app installs (sealed credentials), /settings/shares
+internal/setup       guided install/upgrade/uninstall (perfectimage setup)
+internal/tray        Windows tray icon (service status, console, start/stop)
+internal/brand       the icon, drawn in code (tray, Start menu, packaging/icon)
 internal/integration wires proxmox -> packer (creds, inventory, seed ISOs) and catalog -> deploy
 internal/siem        SIEM forwarders
 internal/backup      backup/restore
 catalog/             Packer templates and app definitions
+packaging/           install.cmd/.sh, systemd unit, icons
+scripts/             release builder, icon generator
 ```
 
 ## Roadmap
@@ -182,6 +190,9 @@ Done:
 - Ops: audit, SIEM and backup
 - Build wizard options: live inventory, OS settings, OS updates, Windows
   editions, and post-install and post-deploy scripts
+- Deployment preflight, verification and test runs
+- Guided installer with a Windows tray icon; release archives
+- File shares (SMB) as an app source; app and bundle forms
 
 Next:
 

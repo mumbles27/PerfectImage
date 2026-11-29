@@ -106,6 +106,12 @@ Do this with no change in behavior.
 
 ## Smaller follow-ups (any target)
 
+- **Browse file shares.** Pick the installer from a listing of the share in
+  the app form instead of typing its path (needs an SMB client on the
+  PerfectImage host).
+- **Executable icon.** Embed `packaging/icon/perfectimage.ico` in the
+  Windows binaries as a resource (`go-winres`), so Explorer shows it too.
+
 - **Script library.** A catalog kind (`scripts/<id>.yaml`) for reusable
   post-install and post-deploy scripts the wizard can pick from, next to
   the free-form script box.

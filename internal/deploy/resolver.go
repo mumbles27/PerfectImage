@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
+	"strings"
 	"sync/atomic"
 )
 
@@ -32,6 +34,43 @@ type InstallStep struct {
 	Script string `json:"script"`
 	// VerifyScript, if set, runs after Script; a non-zero exit fails the step.
 	VerifyScript string `json:"verify_script,omitempty"`
+	// Env holds secrets the script reads from environment variables (file
+	// share credentials). They reach the guest on stdin only, never in the
+	// script file, argv or the log. Never serialized.
+	Env map[string]string `json:"-"`
+}
+
+// envNameRE limits Env keys to plain variable names.
+var envNameRE = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+
+// withEnv returns script with a prologue that reads env's values from stdin
+// into environment variables, and the stdin carrying them. Keys are sorted
+// so the order is stable.
+func withEnv(shell, script string, env map[string]string) (string, string, error) {
+	if len(env) == 0 {
+		return script, "", nil
+	}
+	keys := make([]string, 0, len(env))
+	for k, v := range env {
+		if !envNameRE.MatchString(k) {
+			return "", "", fmt.Errorf("invalid environment variable name %q", k)
+		}
+		if strings.ContainsAny(v, "\r\n") {
+			return "", "", fmt.Errorf("environment variable %s: value contains a line break", k)
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var pro, in strings.Builder
+	for _, k := range keys {
+		if shell == ShellPowerShell {
+			fmt.Fprintf(&pro, "$env:%s = [Console]::In.ReadLine()\n", k)
+		} else {
+			fmt.Fprintf(&pro, "IFS= read -r %s || true; export %s\n", k, k)
+		}
+		in.WriteString(env[k] + "\n")
+	}
+	return pro.String() + script, in.String(), nil
 }
 
 // Validate checks the step.

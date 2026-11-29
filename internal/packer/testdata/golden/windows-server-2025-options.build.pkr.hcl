@@ -23,6 +23,7 @@ build {
     elevated_user     = var.build_username
     elevated_password = var.build_password
     script            = "${path.root}/perfectimage/apps/02-_os-updates-1.ps1"
+    valid_exit_codes = [0, 267014]
   }
   provisioner "windows-restart" {
     restart_timeout = "30m"
@@ -32,6 +33,7 @@ build {
     elevated_user     = var.build_username
     elevated_password = var.build_password
     script            = "${path.root}/perfectimage/apps/03-_os-updates-2.ps1"
+    valid_exit_codes = [0, 267014]
   }
   provisioner "windows-restart" {
     restart_timeout = "30m"
@@ -41,6 +43,7 @@ build {
     elevated_user     = var.build_username
     elevated_password = var.build_password
     script            = "${path.root}/perfectimage/apps/04-_os-updates-3.ps1"
+    valid_exit_codes = [0, 267014]
   }
   provisioner "windows-restart" {
     restart_timeout = "30m"

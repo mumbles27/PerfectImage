@@ -118,7 +118,11 @@ func TestCatalogPages(t *testing.T) {
 		{"missing app", "GET", "/catalog/apps/nope", rbac.RoleViewer, 404, ""},
 		{"viewer cannot edit", "GET", "/catalog/apps/git/edit", rbac.RoleViewer, 403, ""},
 		{"builder edits", "GET", "/catalog/apps/git/edit", rbac.RoleBuilder, 200, "<textarea"},
-		{"clone renames", "GET", "/catalog/apps/git/clone", rbac.RoleBuilder, 200, "id: git-copy"},
+		{"clone renames", "GET", "/catalog/apps/git/clone", rbac.RoleBuilder, 200, `value="git-copy"`},
+		{"yaml clone renames", "GET", "/catalog/apps/git/clone/yaml", rbac.RoleBuilder, 200, "id: git-copy"},
+		{"yaml editor", "GET", "/catalog/apps/git/yaml", rbac.RoleBuilder, 200, "<textarea class=\"yaml\""},
+		{"new app form", "GET", "/catalog/apps/new", rbac.RoleBuilder, 200, "File share (SMB)"},
+		{"new bundle form", "GET", "/catalog/bundles/new", rbac.RoleBuilder, 200, `name="apps"`},
 		{"htmx results partial", "GET", "/catalog?tab=apps&q=git", rbac.RoleViewer, 200, "Git"},
 	}
 	for _, tt := range tests {

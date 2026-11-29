@@ -29,6 +29,9 @@ const BuildUsername = "packer"
 type SeedData struct {
 	Username string
 	Password string
+	// WindowsEdition is the install.wim edition chosen in the wizard; ""
+	// means the template's own default.
+	WindowsEdition string
 }
 
 // SeedStore uploads seed ISOs to Proxmox storage and removes them again.
@@ -72,6 +75,14 @@ func RenderSeed(img *catalog.Image, data SeedData) (map[string][]byte, error) {
 	}
 	out := make(map[string][]byte, len(img.Seed.Files))
 	for _, f := range img.Seed.Files {
+		if f.File != "" {
+			b, err := fs.ReadFile(img.Files, f.File)
+			if err != nil {
+				return nil, fmt.Errorf("seed %s: %w", f.Name, err)
+			}
+			out[f.Name] = b
+			continue
+		}
 		if f.Template == "" {
 			out[f.Name] = nil
 			continue

@@ -17,12 +17,14 @@ VM template using HashiCorp Packer and the `hashicorp/proxmox` plugin
   - Each build runs `packer init`, which downloads the proxmox plugin into
     `<work_dir>/plugins` once. It also needs network access whenever a Linux
     ISO has to be downloaded.
-  - Linux builds serve their unattended-install files from Packer's built-in
-    HTTP server. The build VM must be able to reach the PerfectImage host
-    on a port in Packer's default range (8000–9000).
-- **xorriso** (or `mkisofs`/`genisoimage`, `oscdimg` on Windows) is needed for
-  Windows images, because their `autounattend.xml` is attached as a generated
-  CD.
+  - Ubuntu, Rocky and all Windows images get their unattended-install
+    files from a per-build seed ISO that PerfectImage builds in-process and
+    uploads through the Proxmox API (see
+    [docs/catalog.md](catalog.md#seed-isos-installer-answers-without-http)).
+    No `xorriso` or `oscdimg` is needed on the PerfectImage host.
+  - Debian serves its preseed from Packer's built-in HTTP server. The build
+    VM must then be able to reach the PerfectImage host on a port in
+    Packer's default range (8000–9000).
 
 ## Configuration (`packer:` section)
 
@@ -116,6 +118,15 @@ packer.SetClusterCreds(provider) // e.g. from the proxmox plugin's Init
   both on top of the Proxmox cluster registry.
 
 Until a provider is installed, builds fail with `ErrNoCreds`.
+
+**File share credentials.** Apps with `smb` methods name a share from
+Settings > File shares. When a build includes one, the renderer writes
+`perfectimage-secrets.pkr.hcl` with one `sensitive = true` variable per
+value (`pi_share_<name>_user`, `pi_share_<name>_password`) and no
+defaults, and adds `environment_vars` to that app's provisioner. The values
+are passed as `PKR_VAR_pi_share_*` environment variables and the passwords
+are redacted from the build log, like the Proxmox token and the temporary
+build password. Nothing secret is written to the work directory.
 
 The token needs enough privileges to create, configure and convert VMs on the
 node and to allocate space on the disk and ISO storages. For example, use
@@ -231,9 +242,10 @@ Every `images/<id>/` directory needs:
 
   The image may declare more variables with defaults, such as
   `build_username` or `windows_image_name`.
-- Answer files: render them with `templatefile()` into `http_content` (Linux)
-  or into `additional_iso_files { cd_content = {...} }` (Windows), so the
-  build password is never written to disk in the catalog.
+- Answer files: prefer a `seed:` block in `image.yaml` (rendered by
+  PerfectImage, attached as `var.seed_iso_file`). Otherwise render them with
+  `templatefile()` into `http_content`. Either way the build password is
+  never written to disk in the catalog.
 - Generalization:
   - Linux: clean the machine-id, run `cloud-init clean`, remove SSH host keys
     and lock the build user.
