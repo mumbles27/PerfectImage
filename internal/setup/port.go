@@ -114,26 +114,32 @@ func setListenPort(text string, port int) string {
 	return text[:start] + section[:m[4]] + val + section[m[5]:] + text[end:]
 }
 
-// moveConfigPort rewrites server.listen in the existing config to s.o.Port.
-func (s *installer) moveConfigPort() error {
-	path := s.o.ConfigPath
+// rewriteListenPort sets server.listen in the config file at path to port,
+// checking that the result still loads.
+func rewriteListenPort(path string, port int) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	tmp := path + ".new"
-	if err := os.WriteFile(tmp, []byte(setListenPort(string(b), s.o.Port)), 0o640); err != nil {
+	if err := os.WriteFile(tmp, []byte(setListenPort(string(b), port)), 0o640); err != nil {
 		return err
 	}
 	cfg, err := config.Load(tmp)
-	if err == nil && listenPort(cfg.Server.Listen) != s.o.Port {
+	if err == nil && listenPort(cfg.Server.Listen) != port {
 		err = fmt.Errorf("server.listen is %q after the change", cfg.Server.Listen)
 	}
 	if err != nil {
 		os.Remove(tmp)
-		return fmt.Errorf("could not move the web console to port %d in %s: %w", s.o.Port, path, err)
+		return fmt.Errorf("could not move the web console to port %d in %s: %w", port, path, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	return os.Rename(tmp, path)
+}
+
+// moveConfigPort rewrites server.listen in the existing config to s.o.Port.
+func (s *installer) moveConfigPort() error {
+	path := s.o.ConfigPath
+	if err := rewriteListenPort(path, s.o.Port); err != nil {
 		return err
 	}
 	if err := secureConfig(path); err != nil {
